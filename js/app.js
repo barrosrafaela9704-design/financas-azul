@@ -2202,6 +2202,19 @@
         } else {
           showToast('Assistente indisponível. Atualize o app.');
         }
+      } else if (action === 'smart-group-tx') {
+        const monthTxs = state.transactions.filter((t) => t.date && t.date.startsWith(state.currentMonth) && typeof t.sortOrder === 'number');
+        if (monthTxs.length) {
+          const cleared = monthTxs.map((t) => {
+            const copy = { ...t };
+            delete copy.sortOrder;
+            return copy;
+          });
+          await FinApp.db.putMany('transactions', cleared);
+          await reloadData();
+        }
+        render();
+        showToast('Agrupado por categoria!');
       } else if (action === 'export-pdf') {
         if (FinApp.report && FinApp.report.exportPDF) {
           FinApp.report.exportPDF(state, { openModal, closeModal, showToast });
@@ -2238,7 +2251,7 @@
     }
   }
 
-  const APP_VERSION = '29';
+  const APP_VERSION = '30';
   const SEEN_VERSION_KEY = 'jr_finance_seen_version';
   let splashStartedAt = 0;
   let splashTimer = null;
@@ -2334,14 +2347,21 @@
     if (!els.main) return;
     let dragWrap = null;
     let dragList = null;
+    let startX = 0;
     let startY = 0;
     let dragging = false;
+    let suppressClick = false;
+    let pressTimer = null;
     let activeListIds = [];
 
-    function onStart(clientY, target) {
-      const handle = target.closest('.tx-drag-handle');
-      if (!handle) return false;
-      const wrap = handle.closest('.tx-swipe-wrap');
+    function cancelPress() {
+      if (pressTimer) {
+        clearTimeout(pressTimer);
+        pressTimer = null;
+      }
+    }
+
+    function beginDrag(wrap, clientY) {
       const list = wrap && wrap.closest('.tx-list');
       if (!wrap || !list) return false;
       dragWrap = wrap;
@@ -2350,10 +2370,34 @@
       dragging = true;
       activeListIds = Array.from(list.querySelectorAll('.tx-swipe-wrap')).map((w) => w.dataset.swipeId);
       wrap.classList.add('reordering');
+      if (navigator.vibrate) {
+        try { navigator.vibrate(18); } catch (_) {}
+      }
       return true;
     }
 
-    function onMove(clientY, e) {
+    function onStart(clientX, clientY, target) {
+      if (target.closest('.paid-check') || target.closest('.tx-swipe-delete')) return false;
+      const wrap = target.closest('.tx-swipe-wrap');
+      if (!wrap || wrap.classList.contains('open')) return false;
+      startX = clientX;
+      startY = clientY;
+      if (target.closest('.tx-drag-handle')) {
+        return beginDrag(wrap, clientY);
+      }
+      cancelPress();
+      pressTimer = setTimeout(() => {
+        pressTimer = null;
+        beginDrag(wrap, startY);
+      }, 300);
+      return false;
+    }
+
+    function onMove(clientX, clientY, e) {
+      if (pressTimer && (Math.abs(clientY - startY) > 8 || Math.abs(clientX - startX) > 8)) {
+        cancelPress();
+        return;
+      }
       if (!dragging || !dragWrap || !dragList) return;
       if (e && e.cancelable) e.preventDefault();
       const dy = clientY - startY;
@@ -2379,8 +2423,11 @@
     }
 
     async function onEnd() {
+      cancelPress();
       if (!dragging || !dragWrap || !dragList) return;
       dragging = false;
+      suppressClick = true;
+      setTimeout(() => { suppressClick = false; }, 160);
       dragWrap.classList.remove('reordering');
       dragWrap.style.transform = '';
       dragWrap.style.zIndex = '';
@@ -2407,26 +2454,34 @@
     }
 
     els.main.addEventListener('touchstart', (e) => {
-      if (e.touches.length === 1 && onStart(e.touches[0].clientY, e.target)) {
+      if (e.touches.length === 1 && onStart(e.touches[0].clientX, e.touches[0].clientY, e.target)) {
         e.stopPropagation();
       }
     }, { passive: true });
     els.main.addEventListener('touchmove', (e) => {
-      if (dragging && e.touches.length === 1) onMove(e.touches[0].clientY, e);
+      if (e.touches.length === 1) onMove(e.touches[0].clientX, e.touches[0].clientY, e);
     }, { passive: false });
     els.main.addEventListener('touchend', onEnd);
     els.main.addEventListener('touchcancel', onEnd);
 
     els.main.addEventListener('mousedown', (e) => {
-      if (e.button === 0 && onStart(e.clientY, e.target)) {
+      if (e.button === 0 && onStart(e.clientX, e.clientY, e.target)) {
         e.preventDefault();
         e.stopPropagation();
       }
     });
     window.addEventListener('mousemove', (e) => {
-      if (dragging) onMove(e.clientY, e);
+      if (pressTimer || dragging) onMove(e.clientX, e.clientY, e);
     });
     window.addEventListener('mouseup', onEnd);
+
+    els.main.addEventListener('click', (e) => {
+      if (suppressClick) {
+        e.stopPropagation();
+        e.preventDefault();
+        suppressClick = false;
+      }
+    }, true);
   }
 
   function bindSwipeEvents() {

@@ -3153,6 +3153,14 @@ body.values-hidden .history-month-sub {
   border-radius: 14px;
   border-bottom: 1px solid var(--border);
   touch-action: pan-y;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.tx-swipe-wrap * {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 .tx-swipe-wrap:last-child {
   border-bottom: none;

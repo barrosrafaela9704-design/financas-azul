@@ -70,13 +70,20 @@
   const CHECK_SVG = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m3.5 8.5 3 3 6-6.5"/></svg>';
   const GRIP_SVG = '<svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><circle cx="5.5" cy="3.5" r="1.2"/><circle cx="10.5" cy="3.5" r="1.2"/><circle cx="5.5" cy="8" r="1.2"/><circle cx="10.5" cy="8" r="1.2"/><circle cx="5.5" cy="12.5" r="1.2"/><circle cx="10.5" cy="12.5" r="1.2"/></svg>';
 
-  function sortTransactions(list) {
+  function sortTransactions(list, categories) {
+    const catNameById = new Map((categories || []).map((c) => [c.id, String(c.name || '').toLowerCase()]));
     return list.slice().sort((a, b) => {
       const ha = typeof a.sortOrder === 'number';
       const hb = typeof b.sortOrder === 'number';
       if (ha && hb) return a.sortOrder - b.sortOrder;
       if (ha) return -1;
       if (hb) return 1;
+      // Smart default: group by type (income first), then keep same categories together
+      if (a.type !== b.type) return a.type === 'income' ? -1 : 1;
+      const ca = catNameById.get(a.categoryId) || '';
+      const cb = catNameById.get(b.categoryId) || '';
+      if (ca !== cb) return ca.localeCompare(cb, 'pt-BR');
+      // Same category: sort by description slightly closer together, then newest date
       return (b.date || '').localeCompare(a.date || '') || (b.createdAt || 0) - (a.createdAt || 0);
     });
   }
@@ -245,7 +252,8 @@
   function renderResumo(state) {
     const totals = calcMonthTotals(state.transactions, state.currentMonth);
     const monthTxs = sortTransactions(
-      state.transactions.filter((t) => t.date && t.date.startsWith(state.currentMonth))
+      state.transactions.filter((t) => t.date && t.date.startsWith(state.currentMonth)),
+      state.categories
     );
 
     const { greeting, name } = getGreetingInfo(state);
@@ -431,7 +439,8 @@
   function renderLancamentos(state) {
     const f = state.filters;
     const monthTxs = sortTransactions(
-      state.transactions.filter((t) => t.date && t.date.startsWith(state.currentMonth))
+      state.transactions.filter((t) => t.date && t.date.startsWith(state.currentMonth)),
+      state.categories
     );
 
     const q = (f.search || '').trim().toLowerCase();
@@ -545,6 +554,7 @@
           <div class="card-header">
             <h2 class="card-title">${filtered.length} ${filtered.length === 1 ? 'lançamento' : 'lançamentos'}</h2>
             <div style="display:flex;gap:8px;align-items:center">
+              <button class="card-link" data-action="smart-group-tx" title="Reorganizar agrupando por categoria">Agrupar</button>
               <button class="card-link" data-action="open-import">Importar</button>
               <button class="card-link" data-action="new-tx">+ Adicionar</button>
             </div>
