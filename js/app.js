@@ -29,6 +29,8 @@
 
   let deferredInstallPrompt = null;
   let toastTimer = null;
+  let sessionRefreshTimer = null;
+  let swUpdateTimer = null;
 
   const els = {};
 
@@ -100,8 +102,8 @@
           id: 'inv-reserva',
           name: 'Reserva de emergência',
           kind: 'reserva',
-          icon: '🛡️',
-          color: '#047857',
+          icon: 'shield',
+          color: '#1F5648',
           currentAmount: Math.round(carried * 100) / 100,
           targetAmount: initialTarget,
           notes: 'Segurança financeira'
@@ -179,6 +181,8 @@
   function openModal(title, html) {
     els.modalTitle.textContent = title;
     els.modalBody.innerHTML = html;
+    const sheet = document.getElementById('modal-sheet');
+    if (sheet) sheet.scrollTop = 0;
     els.modalBackdrop.hidden = false;
   }
 
@@ -304,7 +308,7 @@
         </div>
 
         <label class="checkbox-row">
-          <input id="tx-paid" type="checkbox" ${!isEdit || existing.paid !== false ? 'checked' : ''} />
+          <input id="tx-paid" type="checkbox" ${(isEdit ? existing.paid !== false : defaultDate <= FinApp.todayISO()) ? 'checked' : ''} />
           <span id="tx-paid-label">${currentType === 'income' ? 'Já recebido' : 'Já pago'}</span>
         </label>
 
@@ -555,14 +559,14 @@
     let type = isEdit ? existing.type : 'expense';
     const buildCatOpts = (t, sel) => state.categories
       .filter((c) => c.type === t)
-      .map((c) => `<option value="${esc(c.id)}" ${c.id === sel ? 'selected' : ''}>${esc(c.icon || '')} ${esc(c.name)}</option>`)
+      .map((c) => `<option value="${esc(c.id)}" ${c.id === sel ? 'selected' : ''}>${esc(c.name)}</option>`)
       .join('');
 
     openModal(isEdit ? 'Editar fixa' : 'Nova fixa / salário', `
       <form class="form-stack" id="rec-form">
         <div class="type-toggle">
-          <button type="button" class="type-btn expense ${type === 'expense' ? 'active' : ''}" data-rec-type="expense">↙ Saída fixa</button>
-          <button type="button" class="type-btn income ${type === 'income' ? 'active' : ''}" data-rec-type="income">↗ Entrada (Salário)</button>
+          <button type="button" class="type-btn expense ${type === 'expense' ? 'active' : ''}" data-rec-type="expense">Saída fixa</button>
+          <button type="button" class="type-btn income ${type === 'income' ? 'active' : ''}" data-rec-type="income">Entrada (Salário)</button>
         </div>
 
         <div class="field">
@@ -589,7 +593,7 @@
           <div class="field">
             <label for="rec-pay">Forma de pagto.</label>
             <select id="rec-pay">
-              ${FinApp.PAYMENT_METHODS.map((pm) => `<option value="${esc(pm.id)}" ${isEdit && existing.paymentMethod === pm.id ? 'selected' : ''}>${esc(pm.icon)} ${esc(pm.label)}</option>`).join('')}
+              ${FinApp.PAYMENT_METHODS.map((pm) => `<option value="${esc(pm.id)}" ${isEdit && existing.paymentMethod === pm.id ? 'selected' : ''}>${esc(pm.label)}</option>`).join('')}
             </select>
           </div>
         </div>
@@ -701,7 +705,7 @@
      ====================================================================== */
   function openCategoryModal(existing, presetType) {
     const isEdit = Boolean(existing);
-    let selectedColor = isEdit ? existing.color : '#047857';
+    let selectedColor = isEdit ? existing.color : '#1F5648';
     let selectedIcon = isEdit ? (existing.icon || FinApp.suggestCategoryIcon(existing.name, '📌')) : '🏷️';
     const type = isEdit ? existing.type : (presetType || 'expense');
 
@@ -789,6 +793,7 @@
       document.getElementById('btn-del-cat').addEventListener('click', async () => {
         if (!confirm(`Excluir a categoria "${existing.name}"?`)) return;
         await FinApp.db.remove('categories', existing.id);
+        if (state.filters.categoryId === existing.id) state.filters.categoryId = 'all';
         await reloadData();
         closeModal();
         render();
@@ -979,8 +984,10 @@
 
   function openInvestmentMoveModal(inv, kind) {
     const isDeposit = kind === 'deposit';
+    const currentAvail = Number(inv.currentAmount) || 0;
     openModal(isDeposit ? `Guardar em ${inv.name}` : `Resgatar de ${inv.name}`, `
       <form class="form-stack" id="inv-move-form">
+        ${!isDeposit ? `<p class="small-note">Saldo disponível neste objetivo: <strong>${FinApp.formatBRL(currentAvail)}</strong></p>` : ''}
         <div class="field-row">
           <div class="field">
             <label for="im-amount">Valor (R$)</label>
@@ -1010,6 +1017,10 @@
       const amount = FinApp.parseMoneyInput(document.getElementById('im-amount').value);
       if (!Number.isFinite(amount) || amount <= 0) {
         showToast('Informe um valor válido.');
+        return;
+      }
+      if (!isDeposit && amount > currentAvail) {
+        showToast(`Valor maior que o saldo disponível (${FinApp.formatBRL(currentAvail)}).`);
         return;
       }
       const nextList = (state.investments || []).map((x) => {
@@ -1087,7 +1098,7 @@
      Modal: Account / Bank
      ====================================================================== */
   function openAccountModal() {
-    let selectedColor = '#7C3AED';
+    let selectedColor = '#2B3354';
     const html = `
       <form class="form-stack" id="acc-form">
         <div class="field">
@@ -1182,6 +1193,11 @@
 
   async function handleStatementFile(file) {
     if (!file) return;
+    if (file.size > 15 * 1024 * 1024) {
+      showToast('Arquivo muito grande (máx. 15 MB).');
+      if (els.statementInput) els.statementInput.value = '';
+      return;
+    }
     const acc = state.accounts.find((a) => a.id === pendingImportAccountId) || state.accounts[0];
     if (!acc) return;
 
@@ -1222,7 +1238,12 @@
             ${dupCount > 0 ? `<br><strong>${dupCount}</strong> ${dupCount === 1 ? 'item já existe e foi desmarcado.' : 'itens já existem e foram desmarcados.'}` : ''}
           </p>
 
-          <div class="import-preview-list">
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-imp-toggle-all">Marcar / Desmarcar todos</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-imp-flip">Inverter entradas/saídas</button>
+          </div>
+
+          <div class="import-preview-list" id="imp-preview-list">
             ${rows.map((r) => `
               <div class="import-row ${r.isDup ? 'dup' : ''}">
                 <div class="import-row-top">
@@ -1235,7 +1256,7 @@
                   <select data-imp-cat="${r.idx}">
                     ${buildCatOpts(r.type, r.categoryId)}
                   </select>
-                  <strong class="${r.type === 'income' ? 'text-green' : 'text-red'}">${r.type === 'income' ? '+' : '-'}${FinApp.formatBRL(r.amount)}</strong>
+                  <strong data-imp-amt="${r.idx}" class="${r.type === 'income' ? 'text-green' : 'text-red'}">${r.type === 'income' ? '+' : '-'}${FinApp.formatBRL(r.amount)}</strong>
                 </div>
               </div>
             `).join('')}
@@ -1258,6 +1279,26 @@
       updateBtnCount();
       form.querySelectorAll('[data-imp-chk]').forEach((chk) => chk.addEventListener('change', updateBtnCount));
       document.getElementById('btn-imp-cancel').addEventListener('click', closeModal);
+      document.getElementById('btn-imp-toggle-all').addEventListener('click', () => {
+        const chks = Array.from(form.querySelectorAll('[data-imp-chk]'));
+        const shouldCheck = chks.some((c) => !c.checked);
+        chks.forEach((c) => { c.checked = shouldCheck; });
+        updateBtnCount();
+      });
+      document.getElementById('btn-imp-flip').addEventListener('click', () => {
+        rows.forEach((r) => {
+          r.type = r.type === 'income' ? 'expense' : 'income';
+          r.categoryId = FinApp.importer.suggestCategoryId(r.description, r.type, state.categories);
+          const sel = form.querySelector(`[data-imp-cat="${r.idx}"]`);
+          if (sel) sel.innerHTML = buildCatOpts(r.type, r.categoryId);
+          const amt = form.querySelector(`[data-imp-amt="${r.idx}"]`);
+          if (amt) {
+            amt.className = r.type === 'income' ? 'text-green' : 'text-red';
+            amt.textContent = `${r.type === 'income' ? '+' : '-'}${FinApp.formatBRL(r.amount)}`;
+          }
+        });
+        showToast('Sinais invertidos (entradas ↔ saídas).');
+      });
 
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
@@ -1313,7 +1354,7 @@
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `financas-azul-backup-${FinApp.todayISO()}.json`;
+      a.download = `jr-finance-backup-${FinApp.todayISO()}.json`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -1502,6 +1543,10 @@
     }
 
     hideAuthScreen();
+    if (sessionRefreshTimer) clearInterval(sessionRefreshTimer);
+    sessionRefreshTimer = setInterval(() => {
+      if (state.user && FinApp.cloud) FinApp.cloud.ensureValidSession().catch(() => {});
+    }, 20 * 60 * 1000);
     await reloadData();
     try {
       const pendingProfRaw = localStorage.getItem('jr_finance_pending_profile');
@@ -1705,6 +1750,8 @@
             : `Remover "${acc.name}" da lista de contas e cartões?`;
           if (!confirm(msg)) return;
           await FinApp.db.remove('accounts', acc.id);
+          if (state.filters.accountId === acc.id) state.filters.accountId = 'all';
+          delete state.selectedCardMonths[acc.id];
           await reloadData();
           render();
           showToast(`${acc.name} removido.`);
@@ -1747,6 +1794,10 @@
         const cat = state.categories.find((c) => c.id === target.dataset.id);
         if (cat) openCategoryModal(cat);
       } else if (action === 'load-demo' || action === 'reload-demo') {
+        const hasRealTx = state.transactions.some((t) => !t.isDemo);
+        if (action === 'load-demo' && hasRealTx) {
+          if (!confirm('Você já possui lançamentos reais. Carregar o modo exemplo vai adicionar dados fictícios (que podem ser removidos depois) e atualizar metas/orçamentos de exemplo. Continuar?')) return;
+        }
         if (action === 'reload-demo') {
           const oldDemos = state.transactions.filter((t) => t.isDemo);
           for (const d of oldDemos) await FinApp.db.remove('transactions', d.id);
@@ -1755,12 +1806,13 @@
         }
         const demo = FinApp.buildDemoTransactions();
         const demoRec = FinApp.buildDemoRecurring();
+        const realInvs = (state.investments || []).filter((i) => !i.isDemo);
         await Promise.all([
           FinApp.db.putMany('transactions', demo),
           FinApp.db.putMany('recurring', demoRec),
           FinApp.db.putSetting('budgets-config', FinApp.buildDemoBudgets()),
           FinApp.db.putSetting('reserve-config', FinApp.buildDemoReserveConfig()),
-          FinApp.db.putSetting('investments-config', FinApp.buildDemoInvestments())
+          FinApp.db.putSetting('investments-config', [...realInvs, ...FinApp.buildDemoInvestments()])
         ]);
         await reloadData();
         render();
@@ -1770,6 +1822,8 @@
         for (const d of demos) await FinApp.db.remove('transactions', d.id);
         const demoRecs = state.recurring.filter((r) => r.isDemo);
         for (const r of demoRecs) await FinApp.db.remove('recurring', r.id);
+        const remainingInvs = (state.investments || []).filter((i) => !i.isDemo);
+        await FinApp.db.putSetting('investments-config', remainingInvs);
         await reloadData();
         render();
         showToast('Dados de exemplo removidos.');
@@ -1812,10 +1866,18 @@
         showAuthScreen('login');
       } else if (action === 'logout') {
         if (!confirm('Sair da sua conta neste aparelho?')) return;
+        if (sessionRefreshTimer) {
+          clearInterval(sessionRefreshTimer);
+          sessionRefreshTimer = null;
+        }
         await FinApp.cloud.signOut();
         FinApp.db.setCloudSync(false);
         state.user = null;
+        state.userProfile = { name: '', greeting: 'Bem-vinda' };
         state.pendingLocalMigration = null;
+        state.tab = 'resumo';
+        state.filters = { search: '', type: 'all', accountId: 'all', categoryId: 'all', paymentMethod: 'all' };
+        state.selectedCardMonths = {};
         FinApp.cloud.setLastUserId('');
         await FinApp.db.clearAllLocal();
         await FinApp.db.init();
@@ -1853,22 +1915,23 @@
     }
   }
 
-  const APP_VERSION = '18';
+  const APP_VERSION = '19';
   const SEEN_VERSION_KEY = 'jr_finance_seen_version';
 
   function registerSW() {
     if (!('serviceWorker' in navigator) || (location.protocol !== 'https:' && location.protocol !== 'http:')) return;
 
+    const hadController = Boolean(navigator.serviceWorker.controller);
     let reloading = false;
     navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (reloading) return;
+      if (!hadController || reloading) return;
       reloading = true;
       try { localStorage.setItem('jr_finance_just_updated', '1'); } catch (_) {}
       window.location.reload();
     });
 
     navigator.serviceWorker.addEventListener('message', (event) => {
-      if (event.data && event.data.type === 'SW_UPDATED') {
+      if (event.data && event.data.type === 'SW_UPDATED' && hadController) {
         showToast('App atualizado para a versão mais recente.');
       }
     });
@@ -1877,7 +1940,8 @@
       // Check immediately, whenever user returns to app, and every 15 minutes
       const checkUpdate = () => reg.update().catch(() => {});
       checkUpdate();
-      setInterval(checkUpdate, 15 * 60 * 1000);
+      if (swUpdateTimer) clearInterval(swUpdateTimer);
+      swUpdateTimer = setInterval(checkUpdate, 15 * 60 * 1000);
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') {
           checkUpdate();
@@ -1925,10 +1989,6 @@
 
     if (session) {
       await enterCloudSession(session);
-      // Keep session refreshed proactively while app stays open
-      setInterval(() => {
-        if (state.user && FinApp.cloud) FinApp.cloud.ensureValidSession().catch(() => {});
-      }, 20 * 60 * 1000);
     } else if (offlinePref) {
       state.offlineMode = true;
       await reloadData();

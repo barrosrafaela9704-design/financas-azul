@@ -107,6 +107,11 @@ body[data-tab="ajustes"] {
   -webkit-tap-highlight-color: transparent;
 }
 
+/* Guarantee HTML [hidden] always overrides display: flex / grid */
+[hidden] {
+  display: none !important;
+}
+
 html, body {
   margin: 0;
   padding: 0;
@@ -1164,11 +1169,11 @@ button {
    ========================================================================== */
 .fab {
   position: fixed;
-  right: max(18px, calc(50% - 252px));
-  bottom: calc(var(--nav-height) + var(--safe-bottom) + 16px);
-  width: 56px;
-  height: 56px;
-  border-radius: 18px;
+  right: max(16px, calc(50% - 254px));
+  bottom: calc(var(--nav-height) + var(--safe-bottom) + 14px);
+  width: 52px;
+  height: 52px;
+  border-radius: 17px;
   background: linear-gradient(135deg, var(--accent) 0%, var(--accent-2) 100%);
   color: #FFFFFF;
   display: grid;

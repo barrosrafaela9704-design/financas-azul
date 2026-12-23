@@ -469,9 +469,9 @@
 
   FinApp.buildDemoInvestments = function () {
     return [
-      { id: 'inv-reserva', name: 'Reserva de emergência', kind: 'reserva', icon: 'shield', color: '#1F5648', currentAmount: 3500, targetAmount: 15000, notes: 'Segurança de 6 meses' },
-      { id: 'inv-viagem', name: 'Viagem de férias', kind: 'viagem', icon: 'plane', color: '#1A4B5C', currentAmount: 850, targetAmount: 4000, notes: 'Próxima viagem planejada' },
-      { id: 'inv-compra', name: 'Compra planejada', kind: 'compra', icon: 'bag', color: '#2B3354', currentAmount: 400, targetAmount: 2000, notes: 'Comprar à vista sem parcelas' }
+      { id: 'demo-inv-reserva', name: 'Reserva de emergência (ex.)', kind: 'reserva', icon: 'shield', color: '#1F5648', currentAmount: 3500, targetAmount: 15000, notes: 'Segurança de 6 meses', isDemo: true },
+      { id: 'demo-inv-viagem', name: 'Viagem de férias (ex.)', kind: 'viagem', icon: 'plane', color: '#1A4B5C', currentAmount: 850, targetAmount: 4000, notes: 'Próxima viagem planejada', isDemo: true },
+      { id: 'demo-inv-compra', name: 'Compra planejada (ex.)', kind: 'compra', icon: 'bag', color: '#2B3354', currentAmount: 400, targetAmount: 2000, notes: 'Comprar à vista sem parcelas', isDemo: true }
     ];
   };
 

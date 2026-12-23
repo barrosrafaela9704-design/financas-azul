@@ -12,34 +12,42 @@
       .trim();
   }
 
+  function isValidYMD(y, m, d) {
+    const yy = Number(y), mm = Number(m), dd = Number(d);
+    if (!Number.isInteger(yy) || !Number.isInteger(mm) || !Number.isInteger(dd)) return false;
+    if (yy < 1990 || yy > 2100 || mm < 1 || mm > 12 || dd < 1 || dd > 31) return false;
+    const dt = new Date(yy, mm - 1, dd);
+    return dt.getFullYear() === yy && dt.getMonth() === mm - 1 && dt.getDate() === dd;
+  }
+
   function parseDateAny(raw) {
     const s = String(raw || '').trim();
     if (!s) return null;
     // OFX YYYYMMDD...
     let m = s.match(/^(\d{4})(\d{2})(\d{2})/);
-    if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+    if (m && isValidYMD(m[1], m[2], m[3])) return `${m[1]}-${m[2]}-${m[3]}`;
     // ISO YYYY-MM-DD
     m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
-    if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+    if (m && isValidYMD(m[1], m[2], m[3])) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
     // BR DD/MM/YYYY or DD/MM/YY or DD-MM-YYYY
     m = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})/);
     if (m) {
       let y = m[3];
       if (y.length === 2) y = (Number(y) > 50 ? '19' : '20') + y;
-      return `${y}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+      if (isValidYMD(y, m[2], m[1])) return `${y}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
     }
     // DD/MM (assume current year)
     m = s.match(/^(\d{1,2})[\/\-](\d{1,2})$/);
     if (m) {
       const y = new Date().getFullYear();
-      return `${y}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+      if (isValidYMD(y, m[2], m[1])) return `${y}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
     }
     // Portuguese month abbr e.g. "12 DEZ" (Nubank PDF)
     const months = { jan: '01', fev: '02', mar: '03', abr: '04', mai: '05', jun: '06', jul: '07', ago: '08', set: '09', out: '10', nov: '11', dez: '12' };
     m = normalizeText(s).match(/^(\d{1,2})\s+(jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)/);
     if (m) {
       const y = new Date().getFullYear();
-      return `${y}-${months[m[2]]}-${m[1].padStart(2, '0')}`;
+      if (isValidYMD(y, months[m[2]], m[1])) return `${y}-${months[m[2]]}-${m[1].padStart(2, '0')}`;
     }
     return null;
   }
@@ -311,7 +319,7 @@
     }
 
     const items = [];
-    const moneyRe = /(-?\s*(?:R\$\s*)?\d{1,3}(?:\.\d{3})*,\d{2}\s*[DC]?|-?\s*(?:R\$\s*)?\d+,\d{2}\s*[DC]?)/g;
+    const moneyRe = /((?:-\s*)?(?:R\$\s*)?(?:-\s*)?\d{1,3}(?:\.\d{3})*,\d{2}\s*[DC]?|(?:-\s*)?(?:R\$\s*)?(?:-\s*)?\d+,\d{2}\s*[DC]?)/gi;
     const dateStartRe = /^(\d{1,2}[\/\-]\d{1,2}(?:[\/\-]\d{2,4})?|\d{1,2}\s+(?:JAN|FEV|MAR|ABR|MAI|JUN|JUL|AGO|SET|OUT|NOV|DEZ))/i;
 
     for (const line of allLines) {
@@ -377,12 +385,11 @@
       rawItems = parseCSV(text, isCreditInvoice);
     }
 
-    // Deduplicate check against existing transactions
-    const sig = (t) => `${t.date}|${Number(t.amount).toFixed(2)}|${t.type}`;
+    // Deduplicate using date + exact amount + type + normalized description prefix
+    const sig = (t) => `${t.date}|${Number(t.amount).toFixed(2)}|${t.type}|${normalizeText(t.description).slice(0, 14)}`;
     const existingSigs = new Set((existingTxs || []).map(sig));
-    const cats = [];
 
-    return { rawItems, existingSigs, sig, isCreditInvoice, cats };
+    return { rawItems, existingSigs, sig, isCreditInvoice };
   }
 
   FinApp.importer = {

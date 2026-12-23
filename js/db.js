@@ -386,7 +386,7 @@
       getAll('settings')
     ]);
     return {
-      app: 'financas-azul',
+      app: 'jr-finance',
       version: 3,
       exportedAt: new Date().toISOString(),
       transactions,
@@ -401,13 +401,6 @@
     if (!payload || !Array.isArray(payload.transactions)) {
       throw new Error('Arquivo de backup inválido.');
     }
-    await Promise.all([
-      clear('transactions'),
-      clear('categories'),
-      clear('accounts'),
-      clear('recurring'),
-      clear('settings')
-    ]);
     const categories = Array.isArray(payload.categories) && payload.categories.length
       ? payload.categories
       : FinApp.DEFAULT_CATEGORIES;
@@ -417,13 +410,28 @@
     const recurring = Array.isArray(payload.recurring) ? payload.recurring : [];
     const settings = Array.isArray(payload.settings) ? payload.settings : [];
 
-    await Promise.all([
-      putMany('categories', categories),
-      putMany('accounts', accounts),
-      putMany('transactions', payload.transactions),
-      recurring.length ? putMany('recurring', recurring) : Promise.resolve(),
-      settings.length ? putMany('settings', settings) : Promise.resolve()
-    ]);
+    // Update local DB atomically first
+    await replaceLocalAll({
+      transactions: payload.transactions,
+      categories,
+      accounts,
+      recurring,
+      settings
+    });
+
+    // If cloud sync is active, clear and re-upload SEQUENTIALLY so DELETE never races POST
+    if (cloudSyncEnabled && FinApp.cloud) {
+      for (const s of STORES) {
+        await FinApp.cloud.clearStore(s);
+      }
+      await pushSnapshotToCloud({
+        transactions: payload.transactions,
+        categories,
+        accounts,
+        recurring,
+        settings
+      });
+    }
   }
 
   FinApp.db = {

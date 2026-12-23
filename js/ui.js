@@ -375,9 +375,9 @@
             <div class="metric-sub">neste mês</div>
           </div>
           <div class="metric-box">
-            <div class="metric-label">Guardado p/ reserva</div>
+            <div class="metric-label">Investimentos e reserva</div>
             <div class="metric-value text-green">${FinApp.formatBRL(reservaTotal)}</div>
-            <div class="metric-sub">acumulado lançado</div>
+            <div class="metric-sub">total guardado</div>
           </div>
         </div>
 
@@ -887,7 +887,7 @@
                 <div class="inv-icon" style="background:${esc(col)}14;color:${esc(col)}">${FinApp.renderUiIcon(iconKey, 20)}</div>
                 <div class="inv-info">
                   <h3 class="inv-name">${esc(inv.name)}</h3>
-                  <div class="inv-notes">${esc(inv.notes || (tgt > 0 ? (missing > 0 ? `Faltam ${FinApp.formatBRL(missing)}` : 'Meta alcançada! 🎉') : 'Sem meta definida'))}</div>
+                  <div class="inv-notes">${esc(inv.notes || (tgt > 0 ? (missing > 0 ? `Faltam ${FinApp.formatBRL(missing)}` : 'Meta alcançada!') : 'Sem meta definida'))}</div>
                 </div>
                 ${tgt > 0 ? `<span class="inv-pct-pill" style="background:${esc(col)}16;color:${esc(col)}">${pct}%</span>` : ''}
               </div>
@@ -1072,8 +1072,8 @@
       ...calcMonthTotals(state.transactions, mk)
     }));
 
-    const greenMonths = summaries.filter((s) => s.count > 0 && s.balance > 0).length;
-    const redMonths = summaries.filter((s) => s.count > 0 && s.balance < 0).length;
+    const greenMonths = summaries.filter((s) => s.count > 0 && s.projectedBalance > 0).length;
+    const redMonths = summaries.filter((s) => s.count > 0 && s.projectedBalance < 0).length;
 
     const chartMonths = summaries.slice(0, 6).reverse();
     const maxVal = Math.max(
@@ -1084,7 +1084,7 @@
     const chartHtml = chartMonths.map((m) => {
       const hIn = m.income > 0 ? Math.max(8, Math.round((m.income / maxVal) * 100)) : 4;
       const hOut = m.expense > 0 ? Math.max(8, Math.round((m.expense / maxVal) * 100)) : 4;
-      const dotColor = m.count === 0 ? '#CBD5E1' : m.balance > 0 ? '#059669' : m.balance < 0 ? '#DC2626' : '#64748B';
+      const dotColor = m.count === 0 ? '#CBD5E1' : m.projectedBalance > 0 ? '#059669' : m.projectedBalance < 0 ? '#DC2626' : '#64748B';
       return `
         <div class="bar-col" data-action="open-month" data-month="${esc(m.monthKey)}" title="${esc(FinApp.formatMonthLabel(m.monthKey))}">
           <div class="bar-pair">
@@ -1296,14 +1296,14 @@
                 Carregar dados de exemplo
                 <small>Útil para ver meses no verde e no vermelho</small>
               </div>
-              <span>✨</span>
+              <span>${FinApp.UI_ICONS.sparkles}</span>
             </button>
             <button class="setting-btn danger" data-action="reset-all">
               <div>
                 Apagar todos os lançamentos
                 <small>Mantém suas categorias e bancos padrão</small>
               </div>
-              <span>🗑</span>
+              <span>${FinApp.UI_ICONS.trash}</span>
             </button>
           </div>
         </div>

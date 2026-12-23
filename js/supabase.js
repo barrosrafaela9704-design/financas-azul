@@ -19,6 +19,7 @@
     if (m.includes('unable to validate email') || m.includes('invalid format')) return 'Digite um e-mail válido.';
     if (m.includes('rate limit') || m.includes('too many requests')) return 'Muitas tentativas seguidas. Aguarde alguns instantes e tente de novo.';
     if (m.includes('failed to fetch') || m.includes('networkerror')) return 'Sem conexão com a internet no momento.';
+    if (m.includes('demorou demais')) return msg;
     if (m.includes('relation') && m.includes('user_records')) return 'Tabela user_records ainda não encontrada no Supabase.';
     return msg || 'Não foi possível concluir a operação.';
   }
@@ -84,17 +85,32 @@
     };
   }
 
+  async function fetchWithTimeout(url, options, timeoutMs) {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs || 15000) : null;
+    try {
+      return await fetch(url, controller ? { ...options, signal: controller.signal } : options);
+    } catch (err) {
+      if (err && err.name === 'AbortError') {
+        throw new Error('A conexão demorou demais. Verifique sua internet e tente novamente.');
+      }
+      throw err;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
   async function authRequest(path, body, token) {
     const headers = {
       apikey: SUPABASE_PUBLISHABLE_KEY,
       'Content-Type': 'application/json'
     };
     if (token) headers.Authorization = `Bearer ${token}`;
-    const res = await fetch(`${SUPABASE_URL}/auth/v1${path}`, {
+    const res = await fetchWithTimeout(`${SUPABASE_URL}/auth/v1${path}`, {
       method: 'POST',
       headers,
       body: body ? JSON.stringify(body) : undefined
-    });
+    }, 15000);
     const text = await res.text();
     let json = {};
     try { json = text ? JSON.parse(text) : {}; } catch (_) {}
@@ -199,10 +215,10 @@
       Authorization: `Bearer ${session.access_token}`,
       ...(options.headers || {})
     };
-    const res = await fetch(`${SUPABASE_URL}/rest/v1${path}`, {
+    const res = await fetchWithTimeout(`${SUPABASE_URL}/rest/v1${path}`, {
       ...options,
       headers
-    });
+    }, 15000);
     if (res.status === 204) return null;
     const text = await res.text();
     let data = null;
@@ -215,9 +231,19 @@
   }
 
   async function fetchAllRecords() {
-    const rows = await restRequest(`/${TABLE}?select=store,id,data`, {
-      method: 'GET'
-    });
+    // Paginate cleanly in chunks of 1000 so large histories never truncate
+    const allRows = [];
+    const pageSize = 1000;
+    let offset = 0;
+    while (true) {
+      const rows = await restRequest(`/${TABLE}?select=store,id,data&limit=${pageSize}&offset=${offset}`, {
+        method: 'GET'
+      });
+      if (!Array.isArray(rows) || !rows.length) break;
+      allRows.push(...rows);
+      if (rows.length < pageSize) break;
+      offset += pageSize;
+    }
     const grouped = {
       transactions: [],
       categories: [],
@@ -225,11 +251,9 @@
       recurring: [],
       settings: []
     };
-    if (Array.isArray(rows)) {
-      for (const row of rows) {
-        if (grouped[row.store] && row.data && typeof row.data === 'object') {
-          grouped[row.store].push(row.data);
-        }
+    for (const row of allRows) {
+      if (grouped[row.store] && row.data && typeof row.data === 'object') {
+        grouped[row.store].push(row.data);
       }
     }
     return grouped;
