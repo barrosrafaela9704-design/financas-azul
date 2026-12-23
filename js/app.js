@@ -1187,7 +1187,7 @@
       render();
       showToast('Backup restaurado com sucesso!');
     } catch (_) {
-      showToast('Arquivo inválido. Use um backup JSON do Finanças Azul.');
+      showToast('Arquivo inválido. Use um backup JSON do RJ Control.');
     } finally {
       els.importInput.value = '';
     }

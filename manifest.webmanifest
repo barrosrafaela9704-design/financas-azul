@@ -1,14 +1,14 @@
 {
-  "name": "Finanças Azul",
-  "short_name": "Finanças Azul",
-  "description": "Controle financeiro pessoal, contas, cartões e reserva de emergência — 100% no seu celular.",
+  "name": "RJ Control",
+  "short_name": "RJ Control",
+  "description": "Controle financeiro pessoal, contas, cartões e metas — na nuvem e no seu celular.",
   "lang": "pt-BR",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#E6EEF9",
-  "theme_color": "#0F2A5E",
+  "background_color": "#E6ECF5",
+  "theme_color": "#0F2544",
   "categories": ["finance", "productivity"],
   "icons": [
     {

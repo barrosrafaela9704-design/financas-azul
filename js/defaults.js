@@ -3,7 +3,7 @@
 
   FinApp.TAB_META = {
     resumo: {
-      title: 'Finanças Azul',
+      title: 'RJ Control',
       subtitle: 'Resumo do mês',
       color: '#0F2544',
       showMonthNav: true
