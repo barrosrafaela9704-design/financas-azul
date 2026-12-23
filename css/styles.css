@@ -3,6 +3,10 @@
    ========================================================================== */
 
 :root {
+  /* Luxury Editorial Pairing: Classic Serif + Precision Sans */
+  --font-serif: "Playfair Display", Georgia, "Times New Roman", serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
   /* Neutrals (Refined clean & minimal palette) */
   --bg-page: #E6ECF5;
   --bg-app: #F8FAFD;
@@ -367,10 +371,11 @@ button {
 
 .card-title {
   margin: 0;
-  font-size: 0.94rem;
-  font-weight: 700;
+  font-family: var(--font-serif);
+  font-size: 1.02rem;
+  font-weight: 600;
   color: var(--text);
-  letter-spacing: -0.015em;
+  letter-spacing: -0.01em;
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -2431,12 +2436,15 @@ button {
 }
 .welcome-text {
   margin: 0;
-  font-size: 1.02rem;
-  font-weight: 700;
+  font-family: var(--font-serif);
+  font-size: 1.18rem;
+  font-weight: 600;
   color: var(--text);
-  letter-spacing: -0.02em;
+  letter-spacing: -0.01em;
 }
 .welcome-text span {
+  font-family: var(--font-sans);
+  font-size: 0.88rem;
   color: var(--text-muted);
   font-weight: 500;
 }
@@ -3041,16 +3049,19 @@ body.values-hidden .history-month-sub {
 }
 .welcome-splash-greeting {
   margin: 0;
-  font-size: 1.4rem;
-  font-weight: 800;
+  font-family: var(--font-serif);
+  font-size: 1.56rem;
+  font-weight: 600;
   color: #FFFFFF;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.01em;
   animation: splashRise 0.65s 1.45s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .welcome-splash-tagline {
   margin: 2px 0 0;
-  font-size: 0.96rem;
-  font-weight: 700;
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-size: 1.04rem;
+  font-weight: 500;
   color: #F2D680;
   letter-spacing: 0.01em;
   animation: splashRise 0.65s 2.2s cubic-bezier(0.22, 1, 0.36, 1) both;
@@ -3184,6 +3195,35 @@ body.values-hidden .history-month-sub {
   letter-spacing: 0.02em;
 }
 .tx-swipe-delete:active { background: #991B1B; }
+
+/* Subtle vertical drag-to-reorder handle */
+.tx-drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 36px;
+  flex-shrink: 0;
+  color: var(--text-soft);
+  opacity: 0.42;
+  cursor: grab;
+  touch-action: none;
+  margin-right: -4px;
+}
+.tx-drag-handle:hover {
+  opacity: 0.8;
+}
+.tx-swipe-wrap.reordering {
+  box-shadow: 0 10px 24px rgba(11, 42, 74, 0.16);
+  border-radius: 14px;
+  opacity: 0.96;
+  background: var(--surface);
+}
+.tx-swipe-wrap.reordering .tx-drag-handle {
+  cursor: grabbing;
+  opacity: 1;
+  color: #0B2A4A;
+}
 
 /* ==========================================================================
    Compact Collapsible Ajustes & Account Card

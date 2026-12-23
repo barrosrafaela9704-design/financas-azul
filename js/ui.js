@@ -68,6 +68,18 @@
   }
 
   const CHECK_SVG = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m3.5 8.5 3 3 6-6.5"/></svg>';
+  const GRIP_SVG = '<svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><circle cx="5.5" cy="3.5" r="1.2"/><circle cx="10.5" cy="3.5" r="1.2"/><circle cx="5.5" cy="8" r="1.2"/><circle cx="10.5" cy="8" r="1.2"/><circle cx="5.5" cy="12.5" r="1.2"/><circle cx="10.5" cy="12.5" r="1.2"/></svg>';
+
+  function sortTransactions(list) {
+    return list.slice().sort((a, b) => {
+      const ha = typeof a.sortOrder === 'number';
+      const hb = typeof b.sortOrder === 'number';
+      if (ha && hb) return a.sortOrder - b.sortOrder;
+      if (ha) return -1;
+      if (hb) return 1;
+      return (b.date || '').localeCompare(a.date || '') || (b.createdAt || 0) - (a.createdAt || 0);
+    });
+  }
 
   function renderTxItem(state, tx) {
     const cat = findCat(state, tx.categoryId);
@@ -118,13 +130,14 @@
                 ${statusBadge}
               </span>
             </span>
-            <span class="tx-right">
-              <span class="tx-amount ${isIncome ? 'income' : 'expense'}" style="display:block">
-                ${isIncome ? '+' : '-'} ${FinApp.formatBRL(tx.amount)}
-              </span>
-              <span class="tx-date" style="display:block">${FinApp.formatDayMonth(tx.date)}</span>
+          <span class="tx-right">
+            <span class="tx-amount ${isIncome ? 'income' : 'expense'}" style="display:block">
+              ${isIncome ? '+' : '-'} ${FinApp.formatBRL(tx.amount)}
             </span>
-          </button>
+            <span class="tx-date" style="display:block">${FinApp.formatDayMonth(tx.date)}</span>
+          </span>
+        </button>
+        <span class="tx-drag-handle" data-drag-id="${esc(tx.id)}" title="Arraste para reordenar" aria-label="Reordenar">${GRIP_SVG}</span>
         </div>
       </div>
     `;
@@ -231,9 +244,9 @@
      ====================================================================== */
   function renderResumo(state) {
     const totals = calcMonthTotals(state.transactions, state.currentMonth);
-    const monthTxs = state.transactions
-      .filter((t) => t.date && t.date.startsWith(state.currentMonth))
-      .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || 0) - (a.createdAt || 0));
+    const monthTxs = sortTransactions(
+      state.transactions.filter((t) => t.date && t.date.startsWith(state.currentMonth))
+    );
 
     const { greeting, name } = getGreetingInfo(state);
 
@@ -412,9 +425,9 @@
      ====================================================================== */
   function renderLancamentos(state) {
     const f = state.filters;
-    const monthTxs = state.transactions
-      .filter((t) => t.date && t.date.startsWith(state.currentMonth))
-      .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || 0) - (a.createdAt || 0));
+    const monthTxs = sortTransactions(
+      state.transactions.filter((t) => t.date && t.date.startsWith(state.currentMonth))
+    );
 
     const q = (f.search || '').trim().toLowerCase();
     const matchesOtherFilters = (tx) => {

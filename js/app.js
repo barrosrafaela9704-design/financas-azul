@@ -2177,7 +2177,7 @@
     }
   }
 
-  const APP_VERSION = '26';
+  const APP_VERSION = '27';
   const SEEN_VERSION_KEY = 'jr_finance_seen_version';
   let splashStartedAt = 0;
   let splashTimer = null;
@@ -2212,6 +2212,11 @@
       name = state.user.full_name.trim();
     }
     greetEl.textContent = name ? `${greeting}, ${name}` : greeting;
+    try {
+      if (name || greeting) {
+        localStorage.setItem('jr_finance_cached_profile_v1', JSON.stringify({ greeting, name }));
+      }
+    } catch (_) {}
   }
 
   function hideWelcomeSplashImmediate() {
@@ -2264,6 +2269,105 @@
     finishWelcomeSplash(4600);
   }
 
+  function bindDragReorderEvents() {
+    if (!els.main) return;
+    let dragWrap = null;
+    let dragList = null;
+    let startY = 0;
+    let dragging = false;
+    let activeListIds = [];
+
+    function onStart(clientY, target) {
+      const handle = target.closest('.tx-drag-handle');
+      if (!handle) return false;
+      const wrap = handle.closest('.tx-swipe-wrap');
+      const list = wrap && wrap.closest('.tx-list');
+      if (!wrap || !list) return false;
+      dragWrap = wrap;
+      dragList = list;
+      startY = clientY;
+      dragging = true;
+      activeListIds = Array.from(list.querySelectorAll('.tx-swipe-wrap')).map((w) => w.dataset.swipeId);
+      wrap.classList.add('reordering');
+      return true;
+    }
+
+    function onMove(clientY, e) {
+      if (!dragging || !dragWrap || !dragList) return;
+      if (e && e.cancelable) e.preventDefault();
+      const dy = clientY - startY;
+      dragWrap.style.transform = `translateY(${dy}px)`;
+      dragWrap.style.zIndex = '10';
+
+      const siblings = Array.from(dragList.querySelectorAll('.tx-swipe-wrap')).filter((w) => w !== dragWrap);
+      for (const sib of siblings) {
+        const r = sib.getBoundingClientRect();
+        const mid = r.top + r.height / 2;
+        if (clientY < mid && (dragWrap.compareDocumentPosition(sib) & Node.DOCUMENT_POSITION_PRECEDING)) {
+          dragList.insertBefore(dragWrap, sib);
+          startY = clientY;
+          dragWrap.style.transform = '';
+          break;
+        } else if (clientY > mid && (dragWrap.compareDocumentPosition(sib) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+          dragList.insertBefore(dragWrap, sib.nextSibling);
+          startY = clientY;
+          dragWrap.style.transform = '';
+          break;
+        }
+      }
+    }
+
+    async function onEnd() {
+      if (!dragging || !dragWrap || !dragList) return;
+      dragging = false;
+      dragWrap.classList.remove('reordering');
+      dragWrap.style.transform = '';
+      dragWrap.style.zIndex = '';
+
+      const newOrderIds = Array.from(dragList.querySelectorAll('.tx-swipe-wrap')).map((w) => w.dataset.swipeId);
+      const changed = newOrderIds.some((id, idx) => id !== activeListIds[idx]);
+      dragWrap = null;
+      dragList = null;
+
+      if (changed) {
+        const updates = [];
+        newOrderIds.forEach((id, idx) => {
+          const tx = state.transactions.find((t) => t.id === id);
+          if (tx && tx.sortOrder !== idx) {
+            updates.push({ ...tx, sortOrder: idx });
+          }
+        });
+        if (updates.length) {
+          await FinApp.db.putMany('transactions', updates);
+          await reloadData();
+          showToast('Ordem salva!');
+        }
+      }
+    }
+
+    els.main.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 1 && onStart(e.touches[0].clientY, e.target)) {
+        e.stopPropagation();
+      }
+    }, { passive: true });
+    els.main.addEventListener('touchmove', (e) => {
+      if (dragging && e.touches.length === 1) onMove(e.touches[0].clientY, e);
+    }, { passive: false });
+    els.main.addEventListener('touchend', onEnd);
+    els.main.addEventListener('touchcancel', onEnd);
+
+    els.main.addEventListener('mousedown', (e) => {
+      if (e.button === 0 && onStart(e.clientY, e.target)) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    });
+    window.addEventListener('mousemove', (e) => {
+      if (dragging) onMove(e.clientY, e);
+    });
+    window.addEventListener('mouseup', onEnd);
+  }
+
   function bindSwipeEvents() {
     if (!els.main) return;
     const MAX_SWIPE = 74;
@@ -2297,7 +2401,7 @@
         closeAll(null);
         return;
       }
-      if (target.closest('.tx-swipe-delete') || target.closest('.paid-check')) return;
+      if (target.closest('.tx-swipe-delete') || target.closest('.paid-check') || target.closest('.tx-drag-handle')) return;
       closeAll(wrap);
       activeWrap = wrap;
       activeItem = wrap.querySelector('.tx-item');
@@ -2597,6 +2701,7 @@
     bindAuthEvents();
     bindGlobalEvents();
     bindSwipeEvents();
+    bindDragReorderEvents();
     bindPullToRefresh();
     lockViewportZoom();
     registerSW();
