@@ -1919,7 +1919,7 @@
     }
   }
 
-  const APP_VERSION = '20';
+  const APP_VERSION = '21';
   const SEEN_VERSION_KEY = 'jr_finance_seen_version';
 
   function registerSW() {

@@ -224,12 +224,6 @@
       .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || 0) - (a.createdAt || 0));
 
     const { greeting, name } = getGreetingInfo(state);
-    let heroNote = 'Conforme você marca contas como Pago, o saldo na conta e as saídas pagas atualizam na hora.';
-    if (totals.count > 0) {
-      heroNote = totals.pendingExpense > 0
-        ? `Já descontando ${FinApp.formatBRL(totals.paidExpense)} pagos. Ainda faltam ${FinApp.formatBRL(totals.pendingExpense)} em aberto.`
-        : `Todas as contas lançadas neste mês já foram pagas.`;
-    }
 
     // Category breakdown (expenses only)
     const expByCat = new Map();
@@ -316,7 +310,6 @@
             >${state.hideValues ? FinApp.UI_ICONS.eyeOff : FinApp.UI_ICONS.eye}</button>
           </div>
           <div class="hero-amount">${FinApp.formatBRL(totals.availableBalance)}</div>
-          <p class="hero-note">${esc(heroNote)}</p>
           <div class="hero-stats" style="grid-template-columns:repeat(3,1fr);gap:8px">
             <div class="hero-stat" style="padding:9px 10px">
               <div class="hero-stat-label">Entradas</div>
@@ -412,11 +405,7 @@
       .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || 0) - (a.createdAt || 0));
 
     const q = (f.search || '').trim().toLowerCase();
-    const filtered = monthTxs.filter((tx) => {
-      if (f.type === 'income' && tx.type !== 'income') return false;
-      // Aba "Saídas": somente saídas marcadas como Pago (pelo check ou dentro do lançamento)
-      if (f.type === 'expense' && !(tx.type === 'expense' && tx.paid)) return false;
-      if (f.type === 'open' && !(tx.type === 'expense' && !tx.paid)) return false;
+    const matchesOtherFilters = (tx) => {
       if (f.accountId !== 'all' && tx.accountId !== f.accountId) return false;
       if (f.categoryId !== 'all' && tx.categoryId !== f.categoryId) return false;
       if (f.paymentMethod && f.paymentMethod !== 'all' && (tx.paymentMethod || '') !== f.paymentMethod) return false;
@@ -428,13 +417,26 @@
         if (!hay.includes(q)) return false;
       }
       return true;
+    };
+
+    const monthByFilters = monthTxs.filter(matchesOtherFilters);
+    const filtered = monthByFilters.filter((tx) => {
+      if (f.type === 'income' && tx.type !== 'income') return false;
+      // Aba "Saídas": lista somente saídas marcadas como Pago (pelo check ou dentro do lançamento)
+      if (f.type === 'expense' && !(tx.type === 'expense' && tx.paid)) return false;
+      if (f.type === 'open' && !(tx.type === 'expense' && !tx.paid)) return false;
+      return true;
     });
 
-    const filteredIn = filtered.filter((t) => t.type === 'income').reduce((s, t) => s + (Number(t.amount) || 0), 0);
-    const filteredPaid = filtered.filter((t) => t.type === 'expense' && t.paid).reduce((s, t) => s + (Number(t.amount) || 0), 0);
-    const filteredOpen = filtered.filter((t) => t.type === 'expense' && !t.paid).reduce((s, t) => s + (Number(t.amount) || 0), 0);
-    const filteredTotalMonth = filteredPaid + filteredOpen;
-    const filteredNet = filteredIn - filteredTotalMonth;
+    // Em "Saídas" e "Em aberto", o painel de resumo permanece alimentado com Entradas, Pago e Em aberto do mês
+    // (mantendo a lista abaixo filtrada somente no tipo selecionado).
+    const summarySource = (f.type === 'expense' || f.type === 'open') ? monthByFilters : filtered;
+    const round2 = (n) => Math.round(n * 100) / 100;
+    const filteredIn = round2(summarySource.filter((t) => t.type === 'income').reduce((s, t) => s + (Number(t.amount) || 0), 0));
+    const filteredPaid = round2(summarySource.filter((t) => t.type === 'expense' && t.paid).reduce((s, t) => s + (Number(t.amount) || 0), 0));
+    const filteredOpen = round2(summarySource.filter((t) => t.type === 'expense' && !t.paid).reduce((s, t) => s + (Number(t.amount) || 0), 0));
+    const filteredTotalMonth = round2(filteredPaid + filteredOpen);
+    const filteredNet = round2(filteredIn - filteredTotalMonth);
 
     const listHtml = filtered.length
       ? `<div class="tx-list">${filtered.map((t) => renderTxItem(state, t)).join('')}</div>`
