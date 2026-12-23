@@ -1,41 +1,44 @@
 (function () {
   const FinApp = (window.FinApp = window.FinApp || {});
 
+  // Contas administradoras (únicas que veem notas internas / evolução do app)
+  FinApp.ADMIN_EMAILS = ['barros.rafaela@outlook.com'];
+
   FinApp.TAB_META = {
     resumo: {
       title: 'JR Finance',
       subtitle: 'Resumo do mês',
-      color: '#0F2544',
+      color: '#0B2A4A',
       showMonthNav: true
     },
     lancamentos: {
       title: 'Extrato',
       subtitle: 'Entradas e saídas detalhadas',
-      color: '#1A4B5C',
+      color: '#0C5B45',
       showMonthNav: true
     },
     contas: {
       title: 'Contas e Cartões',
       subtitle: 'Faturas, limites e empréstimo',
-      color: '#2B3354',
+      color: '#3AAE9B',
       showMonthNav: true
     },
     metas: {
       title: 'Metas e Investimentos',
       subtitle: 'Reserva, objetivos e patrimônio',
-      color: '#1F5648',
+      color: '#C99700',
       showMonthNav: true
     },
     historico: {
       title: 'Meses',
       subtitle: 'Evolução mensal',
-      color: '#26325C',
+      color: '#8FD3B5',
       showMonthNav: false
     },
     ajustes: {
       title: 'Ajustes',
       subtitle: 'Categorias e backup local',
-      color: '#1E293B',
+      color: '#EFE7D8',
       showMonthNav: false
     }
   };

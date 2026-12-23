@@ -1887,7 +1887,9 @@
         showToast('Você saiu da conta.');
       } else if (action === 'export-pdf') {
         if (FinApp.report && FinApp.report.exportPDF) {
-          FinApp.report.exportPDF(state);
+          FinApp.report.exportPDF(state, { openModal, closeModal, showToast });
+        } else {
+          showToast('Módulo de PDF não carregado. Atualize o app e tente novamente.');
         }
       } else if (action === 'export-backup') {
         await handleExport();
@@ -1919,7 +1921,7 @@
     }
   }
 
-  const APP_VERSION = '21';
+  const APP_VERSION = '22';
   const SEEN_VERSION_KEY = 'jr_finance_seen_version';
 
   function registerSW() {

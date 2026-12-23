@@ -160,7 +160,7 @@
         <div class="rec-row ${done ? 'launched' : ''}">
           <div class="rec-info">
             <div class="rec-name">${esc(r.description)}</div>
-            <div class="rec-meta">Dia ${String(r.dayOfMonth || 1).padStart(2, '0')} · ${esc(pm.short)} · <span class="${isInc ? 'text-green' : 'text-red'}" style="font-weight:700">${isInc ? '+' : '-'} ${FinApp.formatBRL(r.amount)}</span></div>
+            <div class="rec-meta">Dia ${String(r.dayOfMonth || 1).padStart(2, '0')} · ${esc(pm.short)} · <span class="rec-amount ${isInc ? 'text-green' : 'text-red'}" style="font-weight:700">${isInc ? '+' : '-'} ${FinApp.formatBRL(r.amount)}</span></div>
           </div>
           <div class="rec-right">
             ${done
@@ -558,16 +558,16 @@
 
       // Recolhido (compact 1-line bar — keeps card there without taking space!)
       if (acc.collapsed) {
-        const compactLabel = acc.kind === 'credit'
-          ? (exp > 0 ? `Fatura: ${FinApp.formatBRL(exp)}` : 'Sem gasto no mês')
-          : `${txs.length} lanç. · ${FinApp.formatBRL(bal, true)}`;
+        const compactHtml = acc.kind === 'credit'
+          ? (exp > 0 ? `Fatura: <span class="money-mask">${FinApp.formatBRL(exp)}</span>` : 'Sem gasto no mês')
+          : `${txs.length} lanç. · <span class="money-mask">${FinApp.formatBRL(bal, true)}</span>`;
         return `
           <div class="account-card collapsed">
             <div class="account-top">
               ${FinApp.renderAccountAvatar(acc)}
               <div class="account-name-wrap">
                 <h3 class="account-name" style="font-size:0.9rem">${esc(acc.name)}</h3>
-                <div class="account-type">${esc(compactLabel)}</div>
+                <div class="account-type">${compactHtml}</div>
               </div>
               <div class="acc-header-btns">
                 <button type="button" class="btn-icon-soft" data-action="toggle-collapse-acc" data-id="${esc(acc.id)}" title="Expandir cartão" aria-label="Expandir cartão">
@@ -635,7 +635,7 @@
               <div class="progress-fill" style="width:${loanPct}%;background:#EA580C"></div>
             </div>
             <div class="card-dates-row" style="color:#9A3412">
-              <span>Total do empréstimo: ${FinApp.formatBRL(totalSum)}</span>
+              <span>Total do empréstimo: <span class="money-mask">${FinApp.formatBRL(totalSum)}</span></span>
               ${acc.dueDay ? `<span class="date-pill">Vence dia ${acc.dueDay}</span>` : ''}
             </div>
           </div>
@@ -813,8 +813,8 @@
       <div class="tab-section">
         ${renderMigrationBanner(state)}
         ${renderDemoBanner(state)}
-        <div class="card" style="background:var(--tab-contas-soft);border-color:rgba(43,51,84,0.12)">
-          <p class="small-note" style="color:var(--tab-contas)">
+        <div class="card" style="background:var(--tab-contas-soft);border-color:rgba(58,174,155,0.22)">
+          <p class="small-note" style="color:var(--tab-contas-ink)">
             Toque em qualquer item para <strong>editar ou trocar o cartão</strong>, ou use o ícone de lixeira para <strong>apagar direto aqui</strong>.
           </p>
         </div>
@@ -893,7 +893,7 @@
                 <div class="inv-icon" style="background:${esc(col)}14;color:${esc(col)}">${FinApp.renderUiIcon(iconKey, 20)}</div>
                 <div class="inv-info">
                   <h3 class="inv-name">${esc(inv.name)}</h3>
-                  <div class="inv-notes">${esc(inv.notes || (tgt > 0 ? (missing > 0 ? `Faltam ${FinApp.formatBRL(missing)}` : 'Meta alcançada!') : 'Sem meta definida'))}</div>
+                  <div class="inv-notes">${inv.notes ? esc(inv.notes) : (tgt > 0 ? (missing > 0 ? `Faltam <span class="money-mask">${FinApp.formatBRL(missing)}</span>` : 'Meta alcançada!') : 'Sem meta definida')}</div>
                 </div>
                 ${tgt > 0 ? `<span class="inv-pct-pill" style="background:${esc(col)}16;color:${esc(col)}">${pct}%</span>` : ''}
               </div>
@@ -994,7 +994,7 @@
             <div class="ring-wrap">
               <svg viewBox="0 0 ${rSize} ${rSize}" width="${rSize}" height="${rSize}">
                 <circle cx="${rSize / 2}" cy="${rSize / 2}" r="${rRad}" fill="none" stroke="#E2E8F0" stroke-width="${rStroke}" />
-                <circle cx="${rSize / 2}" cy="${rSize / 2}" r="${rRad}" fill="none" stroke="#047857" stroke-width="${rStroke}" stroke-linecap="round" stroke-dasharray="${rDash} ${rCirc}" />
+                <circle cx="${rSize / 2}" cy="${rSize / 2}" r="${rRad}" fill="none" stroke="#C99700" stroke-width="${rStroke}" stroke-linecap="round" stroke-dasharray="${rDash} ${rCirc}" />
               </svg>
               <span class="ring-pct">${totalPct}%</span>
             </div>
@@ -1006,7 +1006,7 @@
               </div>
             </div>
           </div>
-          ${suggested6m > 0 ? `<div class="reserve-hint">Dica: pelos seus gastos fixos (${FinApp.formatBRL(fixedMonthly)}/mês), uma reserva de 6 meses equivale a <strong>${FinApp.formatBRL(suggested6m)}</strong>.</div>` : ''}
+          ${suggested6m > 0 ? `<div class="reserve-hint">Dica: pelos seus gastos fixos (<span class="money-mask">${FinApp.formatBRL(fixedMonthly)}/mês</span>), uma reserva de 6 meses equivale a <strong>${FinApp.formatBRL(suggested6m)}</strong>.</div>` : ''}
           <button class="btn btn-primary btn-block" data-action="new-inv">＋ Novo investimento ou meta</button>
         </div>
 
@@ -1020,7 +1020,7 @@
           </div>
           ${budgetEntries.length ? `
             <p class="small-note" style="margin-bottom:10px">
-              Total orçado: <strong>${FinApp.formatBRL(totalBudgeted)}</strong> · Gasto: <strong class="${totalBudgetSpent > totalBudgeted ? 'text-red' : 'text-green'}">${FinApp.formatBRL(totalBudgetSpent)}</strong>
+              Total orçado: <strong class="money-mask">${FinApp.formatBRL(totalBudgeted)}</strong> · Gasto: <strong class="money-mask ${totalBudgetSpent > totalBudgeted ? 'text-red' : 'text-green'}">${FinApp.formatBRL(totalBudgetSpent)}</strong>
             </p>
           ` : ''}
           ${budgetsHtml}
@@ -1177,6 +1177,10 @@
     const storageInfo = FinApp.db.isFallback() ? 'localStorage (modo simples)' : 'IndexedDB (local no aparelho)';
 
     const user = state.user;
+    const isAdmin = Boolean(
+      user && user.email && Array.isArray(FinApp.ADMIN_EMAILS) &&
+      FinApp.ADMIN_EMAILS.includes(String(user.email).trim().toLowerCase())
+    );
 
     return `
       <div class="tab-section">
@@ -1324,6 +1328,7 @@
           </div>
         </div>
 
+        ${isAdmin ? `
         <div class="card">
           <div class="card-header">
             <h2 class="card-title">Evolução do JR Finance</h2>
@@ -1345,6 +1350,7 @@
             <span>Importação de extrato CSV, OFX e PDF com prévia, categorias automáticas e filtro de duplicados.</span>
           </div>
         </div>
+        ` : ''}
       </div>
     `;
   }
