@@ -57,7 +57,7 @@ Deno.serve(async (req) => {
 
     // 2. Read notification payload
     const body = await req.json();
-    const title = String(body.title || 'JR Finance').trim().slice(0, 80);
+    const title = String(body.title || 'Novo aviso').trim().slice(0, 80);
     const message = String(body.body || '').trim().slice(0, 240);
     if (!message) {
       return new Response(JSON.stringify({ error: 'Digite uma mensagem.' }), {

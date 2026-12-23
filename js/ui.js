@@ -1495,7 +1495,7 @@
             <form class="form-stack" id="admin-push-form" style="margin-top:10px">
               <div class="field">
                 <label for="push-title">Título</label>
-                <input id="push-title" type="text" maxlength="80" placeholder="JR Finance" value="JR Finance" required />
+                <input id="push-title" type="text" maxlength="80" placeholder="Ex.: Nova atualização disponível" required />
               </div>
               <div class="field">
                 <label for="push-body">Mensagem</label>

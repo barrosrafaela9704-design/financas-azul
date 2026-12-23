@@ -367,7 +367,10 @@
         body: JSON.stringify({
           question,
           context: buildContextForLLM(snap),
-          history: history.slice(-6).map((m) => ({ role: m.role, text: m.text }))
+          history: history.slice(0, -1).slice(-6).filter((m, idx, arr) => {
+            const firstUser = arr.findIndex((x) => x.role === 'user');
+            return firstUser !== -1 && idx >= firstUser;
+          }).map((m) => ({ role: m.role, text: m.text }))
         }),
         signal: ctrl.signal
       });
@@ -430,14 +433,15 @@
 
     function renderMsgs(typing) {
       if (!box) return;
+      const jrAvatar = '<span class="ai-avatar"><img src="./icons/logo-badge.png" alt="JR" class="ai-avatar-img" /></span>';
       box.innerHTML = history.map((m) => `
         <div class="ai-msg ${m.role}">
-          ${m.role === 'ai' ? `<span class="ai-avatar">${SPARKLE_SVG}</span>` : ''}
+          ${m.role === 'ai' ? jrAvatar : ''}
           <div class="ai-bubble">${formatMsgHtml(m.text)}</div>
         </div>
       `).join('') + (typing ? `
         <div class="ai-msg ai">
-          <span class="ai-avatar">${SPARKLE_SVG}</span>
+          ${jrAvatar}
           <div class="ai-bubble ai-typing"><span></span><span></span><span></span></div>
         </div>
       ` : '');

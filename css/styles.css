@@ -3361,14 +3361,22 @@ body.values-hidden .history-month-sub {
   justify-content: flex-end;
 }
 .ai-avatar {
-  width: 26px;
-  height: 26px;
-  border-radius: 9px;
-  background: linear-gradient(135deg, #0B2A4A 0%, #143D69 100%);
-  color: #E8C96F;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #FFFFFF;
+  border: 1.5px solid rgba(201, 151, 0, 0.55);
   display: grid;
   place-items: center;
   flex-shrink: 0;
+  overflow: hidden;
+  padding: 2px;
+}
+.ai-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
 }
 .ai-bubble {
   max-width: 84%;

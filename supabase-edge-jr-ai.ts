@@ -51,11 +51,14 @@ Deno.serve(async (req) => {
       'Nunca julgue o usuário; incentive hábitos realistas (mesmo começar com R$ 10/semana). Use **negrito** para números importantes e respostas concisas.\n\n' +
       'DADOS DO CLIENTE:\n' + String(context || 'Sem dados ainda.');
 
+    const rawHistory = Array.isArray(history) ? history.slice(-6) : [];
+    const firstUserIdx = rawHistory.findIndex((m: { role: string }) => m.role === 'user');
+    const cleanHistory = firstUserIdx >= 0 ? rawHistory.slice(firstUserIdx) : [];
     const contents = [
-      ...(Array.isArray(history) ? history.slice(-6).map((m: { role: string; text: string }) => ({
+      ...cleanHistory.map((m: { role: string; text: string }) => ({
         role: m.role === 'ai' ? 'model' : 'user',
         parts: [{ text: String(m.text || '') }]
-      })) : []),
+      })),
       { role: 'user', parts: [{ text: String(question || '') }] }
     ];
 

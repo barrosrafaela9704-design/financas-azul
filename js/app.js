@@ -38,6 +38,7 @@
   let sessionRefreshTimer = null;
   let swUpdateTimer = null;
   let activeSwReg = null;
+  let isReordering = false;
 
   const els = {};
 
@@ -182,7 +183,7 @@
     if (pushForm) {
       pushForm.addEventListener('submit', async (e) => {
         e.preventDefault();
-        const title = document.getElementById('push-title').value.trim() || 'JR Finance';
+        const title = document.getElementById('push-title').value.trim() || 'Novo aviso';
         const body = document.getElementById('push-body').value.trim();
         if (!body) return;
         const btn = pushForm.querySelector('button[type="submit"]');
@@ -2092,6 +2093,10 @@
         state.tab = 'resumo';
         state.filters = { search: '', type: 'all', accountId: 'all', categoryId: 'all', paymentMethod: 'all' };
         state.selectedCardMonths = {};
+        state.cardSelectMode = {};
+        state.selectedTxIds = [];
+        state.pushSubscribed = false;
+        try { localStorage.removeItem('jr_finance_cached_profile_v1'); } catch (_) {}
         FinApp.cloud.setLastUserId('');
         await FinApp.db.clearAllLocal();
         await FinApp.db.init();
@@ -2295,7 +2300,7 @@
     }
   }
 
-  const APP_VERSION = '34';
+  const APP_VERSION = '35';
   const SEEN_VERSION_KEY = 'jr_finance_seen_version';
   let splashStartedAt = 0;
   let splashTimer = null;
@@ -2412,6 +2417,7 @@
       dragList = list;
       startY = clientY;
       dragging = true;
+      isReordering = true;
       activeListIds = Array.from(list.querySelectorAll('.tx-swipe-wrap')).map((w) => w.dataset.swipeId);
       wrap.classList.add('reordering');
       if (navigator.vibrate) {
@@ -2470,6 +2476,7 @@
       cancelPress();
       if (!dragging || !dragWrap || !dragList) return;
       dragging = false;
+      isReordering = false;
       suppressClick = true;
       setTimeout(() => { suppressClick = false; }, 160);
       dragWrap.classList.remove('reordering');
@@ -2576,6 +2583,7 @@
     }
 
     function onMove(clientX, clientY, e) {
+      if (isReordering) { dragging = false; return; }
       if (!dragging || !activeItem) return;
       const dx = clientX - startX;
       const dy = clientY - startY;

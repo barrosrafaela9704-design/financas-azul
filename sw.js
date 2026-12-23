@@ -1,4 +1,4 @@
-const APP_VERSION = '34';
+const APP_VERSION = '35';
 const CACHE_NAME = `jr-finance-v${APP_VERSION}`;
 const ASSETS = [
   './',
@@ -89,7 +89,7 @@ self.addEventListener('fetch', (event) => {
 
 // Web Push notification received (even when the app is closed!)
 self.addEventListener('push', (event) => {
-  let payload = { title: 'JR Finance', body: 'Você tem uma novidade no app.', url: './index.html' };
+  let payload = { title: 'Novo aviso', body: 'Você tem uma novidade no app.', url: './index.html' };
   try {
     if (event.data) {
       const parsed = event.data.json();
