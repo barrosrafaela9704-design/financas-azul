@@ -1,0 +1,1310 @@
+(function () {
+  const FinApp = (window.FinApp = window.FinApp || {});
+  const esc = FinApp.escapeHtml;
+
+  function calcMonthTotals(transactions, monthKey) {
+    let income = 0;
+    let salary = 0;
+    let extras = 0;
+    let expense = 0;
+    let paidExpense = 0;
+    let pendingExpense = 0;
+    let count = 0;
+    for (const tx of transactions) {
+      if (!tx.date || !tx.date.startsWith(monthKey)) continue;
+      count++;
+      const val = Number(tx.amount) || 0;
+      if (tx.type === 'income') {
+        income += val;
+        if (tx.categoryId === 'cat-salario') salary += val;
+        else extras += val;
+      } else {
+        expense += val;
+        if (tx.paid) paidExpense += val;
+        else pendingExpense += val;
+      }
+    }
+    const r = (n) => Math.round(n * 100) / 100;
+    income = r(income);
+    salary = r(salary);
+    extras = r(extras);
+    expense = r(expense);
+    paidExpense = r(paidExpense);
+    pendingExpense = r(pendingExpense);
+    const availableBalance = r(income - paidExpense);
+    const projectedBalance = r(income - expense);
+    return {
+      income,
+      salary,
+      extras,
+      expense,
+      paidExpense,
+      pendingExpense,
+      availableBalance,
+      projectedBalance,
+      balance: availableBalance,
+      count
+    };
+  }
+
+  function findCat(state, id) {
+    return state.categories.find((c) => c.id === id) || {
+      id: 'unknown',
+      name: 'Sem categoria',
+      color: '#64748B',
+      icon: '📌',
+      type: 'expense'
+    };
+  }
+
+  function findAcc(state, id) {
+    return state.accounts.find((a) => a.id === id) || {
+      id: 'unknown',
+      name: 'Conta',
+      color: '#475569',
+      role: '',
+      initial: '??'
+    };
+  }
+
+  const CHECK_SVG = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m3.5 8.5 3 3 6-6.5"/></svg>';
+
+  function renderTxItem(state, tx) {
+    const cat = findCat(state, tx.categoryId);
+    const acc = findAcc(state, tx.accountId);
+    const pm = tx.paymentMethod ? FinApp.getPaymentMethod(tx.paymentMethod) : null;
+    const isIncome = tx.type === 'income';
+    const isPaid = Boolean(tx.paid);
+    const instBadge = tx.installmentTotal > 1
+      ? `<span class="installment-tag">${tx.installmentNumber}/${tx.installmentTotal}</span>`
+      : '';
+    const payLabel = pm
+      ? (tx.paymentMethod === 'credit' ? `Crédito · ${acc.name}` : pm.short)
+      : acc.name;
+    const statusBadge = isPaid
+      ? `<span class="tx-badge paid">${isIncome ? 'Recebido' : 'Pago'}</span>`
+      : `<span class="tx-badge pending">${isIncome ? 'A receber' : 'Pendente'}</span>`;
+
+    return `
+      <div class="tx-item">
+        <button
+          type="button"
+          class="paid-check ${isPaid ? 'checked' : ''}"
+          data-action="toggle-paid"
+          data-id="${esc(tx.id)}"
+          aria-label="${isPaid ? 'Marcar como pendente' : 'Marcar como pago'}"
+          title="${isPaid ? (isIncome ? 'Recebido — clique para desfazer' : 'Pago — clique para desfazer') : (isIncome ? 'Marcar como recebido' : 'Marcar como pago')}"
+        >${CHECK_SVG}</button>
+        <button type="button" class="tx-main-btn" data-action="edit-tx" data-id="${esc(tx.id)}">
+          <span class="tx-icon" style="background:${isIncome ? '#EDF5F2' : '#F1F4F9'};color:${isIncome ? '#1F5648' : '#2B3354'}">
+            ${FinApp.renderCategoryIcon(cat, 18)}
+          </span>
+          <span class="tx-info">
+            <span class="tx-desc" style="display:block">${esc(tx.description || cat.name)}${instBadge}</span>
+            <span class="tx-meta">
+              <span>${esc(cat.name)}</span>
+              <span class="tx-badge pay">${esc(payLabel)}</span>
+              ${statusBadge}
+            </span>
+          </span>
+          <span class="tx-right">
+            <span class="tx-amount ${isIncome ? 'income' : 'expense'}" style="display:block">
+              ${isIncome ? '+' : '-'} ${FinApp.formatBRL(tx.amount)}
+            </span>
+            <span class="tx-date" style="display:block">${FinApp.formatDayMonth(tx.date)}</span>
+          </span>
+        </button>
+      </div>
+    `;
+  }
+
+  function renderDemoBanner(state) {
+    const demos = state.transactions.filter((t) => t.isDemo);
+    if (!demos.length) return '';
+    const hasInternet = demos.some((t) => t.categoryId === 'cat-internet');
+    return `
+      <div class="demo-banner">
+        <span>Modo exemplo ativo.</span>
+        <div class="demo-banner-actions">
+          ${!hasInternet ? `<button data-action="reload-demo">Atualizar</button>` : ''}
+          <button data-action="clear-demo">Limpar</button>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderRecurringCard(state, monthTxs) {
+    const rules = (state.recurring || []).filter((r) => r.active !== false);
+    const launchedSet = new Set(
+      monthTxs.filter((t) => t.recurringId).map((t) => t.recurringId)
+    );
+    const pendingRules = rules.filter((r) => !launchedSet.has(r.id));
+
+    if (!rules.length) {
+      return `
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">${FinApp.renderUiIcon('repeat', 16)} Contas fixas e salário</h2>
+            <button class="card-link" data-action="manage-recurring">Configurar</button>
+          </div>
+          <p class="small-note">Cadastre salário, aluguel, energia, internet, plano de celular e serviços gerais para lançar todo mês com 1 toque.</p>
+        </div>
+      `;
+    }
+
+    const previewHtml = rules.slice(0, 6).map((r) => {
+      const done = launchedSet.has(r.id);
+      const isInc = r.type === 'income';
+      const pm = FinApp.getPaymentMethod(r.paymentMethod || (isInc ? 'transfer' : 'pix'));
+      return `
+        <div class="rec-row ${done ? 'launched' : ''}">
+          <div class="rec-info">
+            <div class="rec-name">${esc(r.description)}</div>
+            <div class="rec-meta">Dia ${String(r.dayOfMonth || 1).padStart(2, '0')} · ${esc(pm.short)} · <span class="${isInc ? 'text-green' : 'text-red'}" style="font-weight:700">${isInc ? '+' : '-'} ${FinApp.formatBRL(r.amount)}</span></div>
+          </div>
+          <div class="rec-right">
+            ${done
+              ? `<span class="rec-badge-done">✓ Lançada</span>`
+              : `<button class="btn-launch-rec" data-action="launch-recurring-one" data-id="${esc(r.id)}">Lançar</button>`
+            }
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    return `
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">${FinApp.renderUiIcon('repeat', 16)} Contas fixas e salário</h2>
+          <button class="card-link" data-action="manage-recurring">Gerenciar (${rules.length})</button>
+        </div>
+        <div class="recurring-summary-list">${previewHtml}</div>
+        ${pendingRules.length > 0 ? `
+          <div class="rec-footer-actions">
+            <button class="btn btn-primary btn-sm btn-block" data-action="launch-recurring-all">
+              Lançar ${pendingRules.length} pendente${pendingRules.length === 1 ? '' : 's'} neste mês
+            </button>
+          </div>
+        ` : ''}
+      </div>
+    `;
+  }
+
+  function renderMigrationBanner(state) {
+    if (!state.pendingLocalMigration) return '';
+    const count = state.pendingLocalMigration.transactions.length;
+    return `
+      <div class="sync-banner">
+        <span>Encontramos <strong>${count} lançamentos</strong> salvos só neste aparelho. Quer enviar para a sua conta na nuvem (${esc(state.user ? state.user.email : '')})?</span>
+        <div class="sync-banner-actions">
+          <button class="btn btn-primary btn-sm" data-action="migrate-local-to-cloud">Enviar para nuvem</button>
+          <button class="btn btn-secondary btn-sm" data-action="dismiss-migration">Agora não</button>
+        </div>
+      </div>
+    `;
+  }
+
+  /* ======================================================================
+     Tab 1: Resumo (Azul)
+     ====================================================================== */
+  function renderResumo(state) {
+    const totals = calcMonthTotals(state.transactions, state.currentMonth);
+    const monthTxs = state.transactions
+      .filter((t) => t.date && t.date.startsWith(state.currentMonth))
+      .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || 0) - (a.createdAt || 0));
+
+    let statusClass = 'status-neutral';
+    let badgeText = 'Sem movimento';
+    let heroNote = 'Conforme você marca contas como Pago, o saldo na conta e as saídas pagas atualizam na hora.';
+    if (totals.count > 0) {
+      if (totals.projectedBalance < 0) {
+        statusClass = 'status-red';
+        badgeText = '● No vermelho';
+        heroNote = totals.pendingExpense > 0
+          ? `Já descontando ${FinApp.formatBRL(totals.paidExpense)} pagos. Ainda faltam ${FinApp.formatBRL(totals.pendingExpense)} a pagar.`
+          : `As saídas pagas passaram as entradas em ${FinApp.formatBRL(Math.abs(totals.projectedBalance))}.`;
+      } else if (totals.projectedBalance > 0) {
+        statusClass = 'status-green';
+        badgeText = '● No verde';
+        heroNote = totals.pendingExpense > 0
+          ? `Já descontando ${FinApp.formatBRL(totals.paidExpense)} pagos. Ainda faltam ${FinApp.formatBRL(totals.pendingExpense)} a pagar.`
+          : `Todas as contas deste mês já foram pagas!`;
+      } else {
+        statusClass = 'status-neutral';
+        badgeText = '● Zerado';
+        heroNote = totals.pendingExpense > 0
+          ? `Já descontando ${FinApp.formatBRL(totals.paidExpense)} pagos. Ainda faltam ${FinApp.formatBRL(totals.pendingExpense)} a pagar.`
+          : 'Entradas e saídas empataram exatamente neste mês.';
+      }
+    }
+
+    // Category breakdown (expenses only)
+    const expByCat = new Map();
+    for (const tx of monthTxs) {
+      if (tx.type !== 'expense') continue;
+      expByCat.set(tx.categoryId, (expByCat.get(tx.categoryId) || 0) + (Number(tx.amount) || 0));
+    }
+    const sortedCats = Array.from(expByCat.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 6);
+
+    const breakdownHtml = sortedCats.length
+      ? `
+        <div class="breakdown-list">
+          ${sortedCats.map(([catId, val]) => {
+            const cat = findCat(state, catId);
+            const pct = totals.expense > 0 ? Math.round((val / totals.expense) * 100) : 0;
+            return `
+              <div class="breakdown-item">
+                <div class="breakdown-row">
+                  <span class="breakdown-name">
+                    <span class="cat-dot" style="background:${esc(cat.color)}"></span>
+                    <span style="display:inline-flex;align-items:center;gap:5px">${FinApp.renderCategoryIcon(cat, 14)} ${esc(cat.name)}</span>
+                  </span>
+                  <span class="breakdown-val">
+                    ${FinApp.formatBRL(val)}
+                    <span class="breakdown-pct">${pct}%</span>
+                  </span>
+                </div>
+                <div class="progress-track">
+                  <div class="progress-fill" style="width:${pct}%;background:${esc(cat.color)}"></div>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `
+      : `<p class="small-note">Nenhuma saída registrada em ${esc(FinApp.formatMonthLabel(state.currentMonth))}.</p>`;
+
+    // Quick summary of reserva category
+    const reservaTotal = (state.investments || [])
+      .reduce((acc, inv) => acc + (Number(inv.currentAmount) || 0), 0);
+
+    const recentHtml = monthTxs.length
+      ? `<div class="tx-list">${monthTxs.slice(0, 6).map((t) => renderTxItem(state, t)).join('')}</div>`
+      : `
+        <div class="empty-state">
+          <div class="empty-icon">
+            <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 5v14"/><path d="M5 12h14"/>
+            </svg>
+          </div>
+          <h3>Comece seu mês por aqui</h3>
+          <p>Lance seu salário no Bradesco, gastos no PicPay/Nubank ou parcelas do empréstimo no Mercado Livre.</p>
+          <div class="empty-actions">
+            <button class="btn btn-primary" data-action="new-tx">1º lançamento</button>
+            ${state.transactions.length === 0 ? `<button class="btn btn-secondary" data-action="load-demo">Carregar exemplo</button>` : ''}
+          </div>
+        </div>
+      `;
+
+    return `
+      <div class="tab-section">
+        ${renderMigrationBanner(state)}
+        ${renderDemoBanner(state)}
+
+        <div class="hero-card ${statusClass}">
+          <div class="hero-top">
+            <span class="hero-label">Saldo na conta agora (Entradas − Pagas)</span>
+            <span class="hero-badge">${badgeText}</span>
+          </div>
+          <div class="hero-amount">${FinApp.formatBRL(totals.availableBalance)}</div>
+          <p class="hero-note">${esc(heroNote)}</p>
+          <div class="hero-stats" style="grid-template-columns:repeat(3,1fr);gap:8px">
+            <div class="hero-stat" style="padding:9px 10px">
+              <div class="hero-stat-label">↗ Entradas</div>
+              <div class="hero-stat-value" style="font-size:0.9rem">${FinApp.formatBRL(totals.income)}</div>
+            </div>
+            <div class="hero-stat" style="padding:9px 10px">
+              <div class="hero-stat-label">✓ Já pago</div>
+              <div class="hero-stat-value" style="font-size:0.9rem">${FinApp.formatBRL(totals.paidExpense)}</div>
+            </div>
+            <div class="hero-stat" style="padding:9px 10px">
+              <div class="hero-stat-label">Total mês</div>
+              <div class="hero-stat-value" style="font-size:0.9rem">${FinApp.formatBRL(totals.expense)}</div>
+            </div>
+          </div>
+          <div class="hero-subline">
+            <span>Falta pagar: <strong>${FinApp.formatBRL(totals.pendingExpense)}</strong></span>
+            <span>${totals.projectedBalance < 0 ? 'Vai faltar:' : 'Vai sobrar:'} <strong>${FinApp.formatBRL(totals.projectedBalance)}</strong></span>
+          </div>
+        </div>
+
+        <div class="split-income-grid">
+          <button type="button" class="split-income-card" data-action="new-tx-cat" data-type="income" data-cat="cat-salario">
+            <div class="split-income-top">
+              <span class="split-income-label">Salário</span>
+              <span class="split-income-dot" style="background:#059669"></span>
+            </div>
+            <div class="split-income-val">${FinApp.formatBRL(totals.salary)}</div>
+            <div class="split-income-sub">Recebido · toque p/ lançar</div>
+          </button>
+
+          <button type="button" class="split-income-card" data-action="new-tx-cat" data-type="income" data-cat="cat-extra">
+            <div class="split-income-top">
+              <span class="split-income-label">Renda extra</span>
+              <span class="split-income-dot" style="background:#0284C7"></span>
+            </div>
+            <div class="split-income-val">${FinApp.formatBRL(totals.extras)}</div>
+            <div class="split-income-sub">Toque p/ lançar</div>
+          </button>
+        </div>
+
+        <div class="quick-actions">
+          <button class="btn-quick income" data-action="new-tx" data-type="income">
+            <span>＋</span> Nova entrada
+          </button>
+          <button class="btn-quick expense" data-action="new-tx" data-type="expense">
+            <span>－</span> Nova saída
+          </button>
+        </div>
+
+        <div class="metrics-row">
+          <div class="metric-box">
+            <div class="metric-label">Contas pendentes</div>
+            <div class="metric-value ${totals.pendingExpense > 0 ? 'text-red' : 'text-muted'}">
+              ${FinApp.formatBRL(totals.pendingExpense)}
+            </div>
+            <div class="metric-sub">neste mês</div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">Guardado p/ reserva</div>
+            <div class="metric-value text-green">${FinApp.formatBRL(reservaTotal)}</div>
+            <div class="metric-sub">acumulado lançado</div>
+          </div>
+        </div>
+
+        ${renderRecurringCard(state, monthTxs)}
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Maiores gastos do mês</h2>
+            <button class="card-link" data-action="go-tab" data-tab="lancamentos">Ver extrato</button>
+          </div>
+          ${breakdownHtml}
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Últimos lançamentos</h2>
+            ${monthTxs.length > 6 ? `<button class="card-link" data-action="go-tab" data-tab="lancamentos">Ver todos (${monthTxs.length})</button>` : ''}
+          </div>
+          ${recentHtml}
+        </div>
+      </div>
+    `;
+  }
+
+  /* ======================================================================
+     Tab 2: Extrato / Lançamentos (Verde-água / Teal)
+     ====================================================================== */
+  function renderLancamentos(state) {
+    const f = state.filters;
+    const monthTxs = state.transactions
+      .filter((t) => t.date && t.date.startsWith(state.currentMonth))
+      .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || 0) - (a.createdAt || 0));
+
+    const q = (f.search || '').trim().toLowerCase();
+    const filtered = monthTxs.filter((tx) => {
+      if (f.type !== 'all' && tx.type !== f.type) return false;
+      if (f.accountId !== 'all' && tx.accountId !== f.accountId) return false;
+      if (f.categoryId !== 'all' && tx.categoryId !== f.categoryId) return false;
+      if (f.paymentMethod && f.paymentMethod !== 'all' && (tx.paymentMethod || '') !== f.paymentMethod) return false;
+      if (q) {
+        const cat = findCat(state, tx.categoryId);
+        const acc = findAcc(state, tx.accountId);
+        const pm = tx.paymentMethod ? FinApp.getPaymentMethod(tx.paymentMethod).label : '';
+        const hay = `${tx.description || ''} ${tx.notes || ''} ${cat.name} ${acc.name} ${pm}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    const filteredIn = filtered.filter((t) => t.type === 'income').reduce((s, t) => s + (Number(t.amount) || 0), 0);
+    const filteredOut = filtered.filter((t) => t.type === 'expense').reduce((s, t) => s + (Number(t.amount) || 0), 0);
+    const filteredNet = filteredIn - filteredOut;
+
+    const listHtml = filtered.length
+      ? `<div class="tx-list">${filtered.map((t) => renderTxItem(state, t)).join('')}</div>`
+      : `
+        <div class="empty-state">
+          <div class="empty-icon">
+            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          </div>
+          <h3>Nada encontrado</h3>
+          <p>Não há lançamentos neste mês com os filtros selecionados.</p>
+          <button class="btn btn-primary btn-sm" data-action="new-tx">Adicionar lançamento</button>
+        </div>
+      `;
+
+    return `
+      <div class="tab-section">
+        ${renderMigrationBanner(state)}
+        ${renderDemoBanner(state)}
+
+        <div class="filter-stack">
+          <div class="search-box">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <input id="filter-search" type="search" placeholder="Buscar descrição, serviços gerais, internet..." value="${esc(f.search)}" />
+          </div>
+
+          <div class="chip-row">
+            <button class="chip ${f.type === 'all' ? 'active' : ''}" data-action="filter-type" data-value="all">Tudo</button>
+            <button class="chip ${f.type === 'income' ? 'active' : ''}" data-action="filter-type" data-value="income">Entradas</button>
+            <button class="chip ${f.type === 'expense' ? 'active' : ''}" data-action="filter-type" data-value="expense">Saídas</button>
+            <select class="filter-select" id="filter-payment" aria-label="Filtrar por forma de pagamento">
+              <option value="all">Qualquer pagamento</option>
+              ${FinApp.PAYMENT_METHODS.map((pm) => `<option value="${esc(pm.id)}" ${f.paymentMethod === pm.id ? 'selected' : ''}>${esc(pm.short)}</option>`).join('')}
+            </select>
+            <select class="filter-select" id="filter-account" aria-label="Filtrar por conta">
+              <option value="all">Todas as contas</option>
+              ${state.accounts.map((a) => `<option value="${esc(a.id)}" ${f.accountId === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}
+            </select>
+            <select class="filter-select" id="filter-category" aria-label="Filtrar por categoria">
+              <option value="all">Todas categorias</option>
+              ${state.categories.map((c) => `<option value="${esc(c.id)}" ${f.categoryId === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="account-nums" style="padding-top:0;border-top:none">
+            <div>
+              <div class="acc-stat-label">Entradas</div>
+              <div class="acc-stat-val text-green">${FinApp.formatBRL(filteredIn)}</div>
+            </div>
+            <div>
+              <div class="acc-stat-label">Saídas</div>
+              <div class="acc-stat-val text-red">${FinApp.formatBRL(filteredOut)}</div>
+            </div>
+            <div>
+              <div class="acc-stat-label">Resultado</div>
+              <div class="acc-stat-val ${filteredNet > 0 ? 'text-green' : filteredNet < 0 ? 'text-red' : ''}">
+                ${FinApp.formatBRL(filteredNet, true)}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">${filtered.length} ${filtered.length === 1 ? 'lançamento' : 'lançamentos'}</h2>
+            <button class="card-link" data-action="new-tx">+ Adicionar</button>
+          </div>
+          ${listHtml}
+        </div>
+      </div>
+    `;
+  }
+
+  /* ======================================================================
+     Tab 3: Contas & Cartões (Roxo) — com Faturas / Parcelas Mês a Mês!
+     ====================================================================== */
+  function buildAccountMonths(transactions, accountId, baseMonth) {
+    const monthSet = new Set();
+    // Always show 6 months starting from selected month (ex: dez, jan, fev, mar, abr, mai)
+    for (let i = 0; i < 6; i++) {
+      monthSet.add(FinApp.shiftMonth(baseMonth, i));
+    }
+    // Include any further future months that already have installments for this card/loan
+    for (const tx of transactions) {
+      if (tx.accountId === accountId && tx.type === 'expense' && tx.date && tx.date.length >= 7) {
+        const mk = tx.date.slice(0, 7);
+        if (mk >= baseMonth) monthSet.add(mk);
+      }
+    }
+    return Array.from(monthSet).sort();
+  }
+
+  function renderContas(state) {
+    const monthTxs = state.transactions.filter((t) => t.date && t.date.startsWith(state.currentMonth));
+
+    const CHEV_DOWN = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>';
+    const CHEV_UP = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"/></svg>';
+
+    const renderAccountCard = (acc) => {
+      const txs = monthTxs.filter((t) => t.accountId === acc.id);
+      const inc = txs.filter((t) => t.type === 'income').reduce((s, t) => s + (Number(t.amount) || 0), 0);
+      const exp = txs.filter((t) => t.type === 'expense').reduce((s, t) => s + (Number(t.amount) || 0), 0);
+      const bal = inc - exp;
+
+      // Recolhido (compact 1-line bar — keeps card there without taking space!)
+      if (acc.collapsed) {
+        const compactLabel = acc.kind === 'credit'
+          ? (exp > 0 ? `Fatura: ${FinApp.formatBRL(exp)}` : 'Sem gasto no mês')
+          : `${txs.length} lanç. · ${FinApp.formatBRL(bal, true)}`;
+        return `
+          <div class="account-card collapsed">
+            <div class="account-top">
+              ${FinApp.renderAccountAvatar(acc)}
+              <div class="account-name-wrap">
+                <h3 class="account-name" style="font-size:0.9rem">${esc(acc.name)}</h3>
+                <div class="account-type">${esc(compactLabel)}</div>
+              </div>
+              <div class="acc-header-btns">
+                <button type="button" class="btn-icon-soft" data-action="toggle-collapse-acc" data-id="${esc(acc.id)}" title="Expandir cartão" aria-label="Expandir cartão">
+                  ${CHEV_DOWN}
+                </button>
+                <button type="button" class="btn-icon-soft del" data-action="delete-account" data-id="${esc(acc.id)}" title="Apagar cartão/conta" aria-label="Apagar cartão/conta">
+                  ${FinApp.UI_ICONS.trash}
+                </button>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      const isCardOrLoan = acc.kind === 'credit' || acc.kind === 'loan';
+      let limitOrLoanHtml = '';
+      let invoiceSectionHtml = '';
+
+      if (acc.kind === 'credit') {
+        const cardLimit = Number(acc.limit) || 0;
+        const openFuture = state.transactions
+          .filter((t) => t.accountId === acc.id && t.type === 'expense' && t.date && t.date.slice(0, 7) >= state.currentMonth)
+          .reduce((s, t) => s + (Number(t.amount) || 0), 0);
+        const usedPct = cardLimit > 0 ? Math.min(100, Math.round((openFuture / cardLimit) * 100)) : 0;
+        const available = Math.max(0, cardLimit - openFuture);
+        const barColor = usedPct >= 90 ? '#DC2626' : usedPct >= 70 ? '#D97706' : acc.color;
+        const closeTxt = acc.closingDay ? `Fecha dia ${acc.closingDay}` : 'Fechamento não def.';
+        const dueTxt = acc.dueDay ? `Vence dia ${acc.dueDay}` : 'Vencimento não def.';
+
+        limitOrLoanHtml = `
+          <div class="card-limit-box">
+            ${cardLimit > 0 ? `
+              <div class="card-limit-top">
+                <span>Limite comprometido (${usedPct}%)</span>
+                <span>Disp.: <strong class="text-green">${FinApp.formatBRL(available)}</strong></span>
+              </div>
+              <div class="progress-track">
+                <div class="progress-fill" style="width:${usedPct}%;background:${esc(barColor)}"></div>
+              </div>
+            ` : ''}
+            <div class="card-dates-row">
+              <div style="display:flex;gap:5px;flex-wrap:wrap">
+                <span class="date-pill">${esc(closeTxt)}</span>
+                <span class="date-pill">${esc(dueTxt)}</span>
+              </div>
+              <button class="card-link" data-action="config-card" data-id="${esc(acc.id)}">Configurar</button>
+            </div>
+          </div>
+        `;
+      } else if (acc.kind === 'loan') {
+        const loanItems = state.transactions.filter((t) => t.accountId === acc.id && t.type === 'expense');
+        const paidItems = loanItems.filter((t) => t.paid);
+        const remainingItems = loanItems.filter((t) => !t.paid);
+        const remainingSum = remainingItems.reduce((s, t) => s + (Number(t.amount) || 0), 0);
+        const totalSum = loanItems.reduce((s, t) => s + (Number(t.amount) || 0), 0);
+        const loanPct = loanItems.length > 0 ? Math.round((paidItems.length / loanItems.length) * 100) : 0;
+
+        limitOrLoanHtml = `
+          <div class="loan-progress-box">
+            <div class="loan-progress-top">
+              <span>${paidItems.length} de ${loanItems.length} parcelas pagas (${loanPct}%)</span>
+              <span>Falta: ${FinApp.formatBRL(remainingSum)}</span>
+            </div>
+            <div class="progress-track" style="background:#FFEDD5">
+              <div class="progress-fill" style="width:${loanPct}%;background:#EA580C"></div>
+            </div>
+            <div class="card-dates-row" style="color:#9A3412">
+              <span>Total do empréstimo: ${FinApp.formatBRL(totalSum)}</span>
+              ${acc.dueDay ? `<span class="date-pill">Vence dia ${acc.dueDay}</span>` : ''}
+            </div>
+          </div>
+        `;
+      }
+
+      if (isCardOrLoan) {
+        const months = buildAccountMonths(state.transactions, acc.id, state.currentMonth);
+        const selectedMonth = (state.selectedCardMonths && state.selectedCardMonths[acc.id] && months.includes(state.selectedCardMonths[acc.id]))
+          ? state.selectedCardMonths[acc.id]
+          : state.currentMonth;
+
+        const pillsHtml = months.map((mk) => {
+          const mItems = state.transactions.filter(
+            (t) => t.accountId === acc.id && t.type === 'expense' && t.date && t.date.startsWith(mk)
+          );
+          const mTotal = mItems.reduce((s, t) => s + (Number(t.amount) || 0), 0);
+          const isActive = mk === selectedMonth;
+          return `
+            <button
+              class="invoice-pill ${mTotal > 0 ? 'has-value' : ''} ${isActive ? 'active' : ''}"
+              style="--pill-color:${esc(acc.color)};--pill-soft:${esc(acc.color)}18"
+              data-action="select-card-month"
+              data-id="${esc(acc.id)}"
+              data-month="${esc(mk)}"
+            >
+              <div class="invoice-pill-month">${esc(FinApp.formatMonthShortYear(mk))}</div>
+              <div class="invoice-pill-val ${mTotal === 0 ? 'zero' : ''}">${FinApp.formatBRL(mTotal)}</div>
+              <div class="invoice-pill-count">${mItems.length} ${mItems.length === 1 ? 'item' : 'itens'}</div>
+            </button>
+          `;
+        }).join('');
+
+        const selectedItems = state.transactions
+          .filter((t) => t.accountId === acc.id && t.date && t.date.startsWith(selectedMonth))
+          .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+        const selectedExpTotal = selectedItems
+          .filter((t) => t.type === 'expense')
+          .reduce((s, t) => s + (Number(t.amount) || 0), 0);
+
+        const futureTotal = state.transactions
+          .filter((t) => t.accountId === acc.id && t.type === 'expense' && t.date && t.date.slice(0, 7) >= state.currentMonth)
+          .reduce((s, t) => s + (Number(t.amount) || 0), 0);
+
+        const sectionLabel = acc.kind === 'loan' ? 'Parcelas por mês' : 'Faturas por mês';
+
+        invoiceSectionHtml = `
+          <div class="invoice-section">
+            <div class="invoice-header">
+              <span>${sectionLabel}</span>
+              <span>Total a vencer: <strong>${FinApp.formatBRL(futureTotal)}</strong></span>
+            </div>
+            <div class="invoice-strip">${pillsHtml}</div>
+            <div class="invoice-detail-box">
+              <div class="invoice-detail-top">
+                <span style="text-transform:capitalize">${acc.kind === 'loan' ? 'Parcelas' : 'Lançamentos'} de ${esc(FinApp.formatMonthLabel(selectedMonth))}</span>
+                <span class="text-red">${FinApp.formatBRL(selectedExpTotal)}</span>
+              </div>
+              ${selectedItems.length
+                ? selectedItems.map((it) => {
+                    const isInc = it.type === 'income';
+                    const inst = it.installmentTotal > 1
+                      ? `<span class="installment-tag">${it.installmentNumber}/${it.installmentTotal}</span>`
+                      : '';
+                    const incTag = isInc
+                      ? `<span class="wrong-income-tag">Entrada</span>`
+                      : '';
+                    const isPaid = Boolean(it.paid);
+                    return `
+                      <div class="invoice-detail-row">
+                        <button
+                          type="button"
+                          class="paid-check small ${isPaid ? 'checked' : ''}"
+                          data-action="toggle-paid"
+                          data-id="${esc(it.id)}"
+                          aria-label="${isPaid ? 'Pago' : 'Marcar como pago'}"
+                        >${CHECK_SVG}</button>
+                        <button type="button" class="invoice-row-main" data-action="edit-tx" data-id="${esc(it.id)}" title="Toque para editar ou trocar o cartão/conta">
+                          <span class="invoice-detail-name">${esc(it.description || findCat(state, it.categoryId).name)}${inst}${incTag}</span>
+                          <span style="display:flex;align-items:center;gap:5px;flex-shrink:0">
+                            ${isPaid && !isInc ? `<span class="tx-badge paid">Pago</span>` : ''}
+                            <span class="tx-amount ${isInc ? 'income' : 'expense'}">${isInc ? '+' : ''}${FinApp.formatBRL(it.amount)}</span>
+                          </span>
+                        </button>
+                        <button type="button" class="btn-icon-del" data-action="delete-tx-inline" data-id="${esc(it.id)}" aria-label="Excluir lançamento" title="Excluir diretamente">
+                          ${FinApp.UI_ICONS.trash}
+                        </button>
+                      </div>
+                    `;
+                  }).join('')
+                : `<span class="small-note">Nenhum lançamento neste mês.</span>`
+              }
+            </div>
+          </div>
+        `;
+      } else {
+        // Regular checking/cash accounts also list current month items with inline edit & delete
+        const accMonthItems = txs.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+        if (accMonthItems.length) {
+          invoiceSectionHtml = `
+            <div class="invoice-section">
+              <div class="invoice-detail-box">
+                <div class="invoice-detail-top">
+                  <span>Lançamentos do mês (${accMonthItems.length})</span>
+                </div>
+                ${accMonthItems.slice(0, 6).map((it) => {
+                  const isInc = it.type === 'income';
+                  return `
+                    <div class="invoice-detail-row">
+                      <button type="button" class="invoice-row-main" data-action="edit-tx" data-id="${esc(it.id)}">
+                        <span class="invoice-detail-name">${esc(it.description || findCat(state, it.categoryId).name)}</span>
+                        <span class="tx-amount ${isInc ? 'income' : 'expense'}">${isInc ? '+' : '-'}${FinApp.formatBRL(it.amount)}</span>
+                      </button>
+                      <button type="button" class="btn-icon-del" data-action="delete-tx-inline" data-id="${esc(it.id)}" aria-label="Excluir lançamento" title="Excluir diretamente">
+                        ${FinApp.UI_ICONS.trash}
+                      </button>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+          `;
+        }
+      }
+
+      return `
+        <div class="account-card">
+          <div class="account-top">
+            ${FinApp.renderAccountAvatar(acc)}
+            <div class="account-name-wrap">
+              <h3 class="account-name">${esc(acc.name)}</h3>
+              <div class="account-type">${esc(acc.role || FinApp.ACCOUNT_ROLE_LABELS[acc.kind] || '')} · ${txs.length} lanç. em ${esc(FinApp.formatMonthShort(state.currentMonth))}</div>
+            </div>
+            <div class="acc-header-btns">
+              <button class="btn btn-secondary btn-sm" style="padding:6px 9px" data-action="view-account-tx" data-id="${esc(acc.id)}">Extrato</button>
+              <button type="button" class="btn-icon-soft" data-action="toggle-collapse-acc" data-id="${esc(acc.id)}" title="Recolher cartão" aria-label="Recolher cartão">
+                ${CHEV_UP}
+              </button>
+              <button type="button" class="btn-icon-soft del" data-action="delete-account" data-id="${esc(acc.id)}" title="Apagar cartão/conta" aria-label="Apagar cartão/conta">
+                ${FinApp.UI_ICONS.trash}
+              </button>
+            </div>
+          </div>
+          <div class="account-nums">
+            <div>
+              <div class="acc-stat-label">Entrou</div>
+              <div class="acc-stat-val text-green">${FinApp.formatBRL(inc)}</div>
+            </div>
+            <div>
+              <div class="acc-stat-label">Saiu</div>
+              <div class="acc-stat-val text-red">${FinApp.formatBRL(exp)}</div>
+            </div>
+            <div>
+              <div class="acc-stat-label">Saldo mês</div>
+              <div class="acc-stat-val ${bal > 0 ? 'text-green' : bal < 0 ? 'text-red' : ''}">
+                ${FinApp.formatBRL(bal, true)}
+              </div>
+            </div>
+          </div>
+          ${limitOrLoanHtml}
+          ${invoiceSectionHtml}
+          <div class="account-footer-actions">
+            <button class="btn btn-secondary btn-sm btn-block" data-action="new-tx-account" data-id="${esc(acc.id)}" data-type="${acc.kind === 'checking' ? 'income' : 'expense'}" data-payment="${acc.kind === 'credit' ? 'credit' : acc.kind === 'cash' ? 'cash' : acc.kind === 'loan' ? 'boleto' : 'pix'}">
+              ＋ ${acc.kind === 'credit' ? 'Nova compra / parcela' : acc.kind === 'loan' ? 'Nova parcela de empréstimo' : 'Novo lançamento'}
+            </button>
+          </div>
+        </div>
+      `;
+    };
+
+    const creditCards = state.accounts.filter((a) => a.kind === 'credit');
+    const otherAccounts = state.accounts.filter((a) => a.kind !== 'credit');
+
+    return `
+      <div class="tab-section">
+        ${renderMigrationBanner(state)}
+        ${renderDemoBanner(state)}
+        <div class="card" style="background:var(--tab-contas-soft);border-color:rgba(43,51,84,0.12)">
+          <p class="small-note" style="color:var(--tab-contas)">
+            Toque em qualquer item para <strong>editar ou trocar o cartão</strong>, ou use o ícone de lixeira para <strong>apagar direto aqui</strong>.
+          </p>
+        </div>
+
+        <h3 class="section-subhead">Cartões de crédito (${creditCards.length})</h3>
+        ${creditCards.map(renderAccountCard).join('')}
+
+        <h3 class="section-subhead">Contas, empréstimo e carteira (${otherAccounts.length})</h3>
+        ${otherAccounts.map(renderAccountCard).join('')}
+
+        <button class="btn btn-primary btn-block" data-action="new-account">＋ Adicionar nova conta / cartão</button>
+      </div>
+    `;
+  }
+
+  /* ======================================================================
+     Tab 4: Metas & Reserva (Dourado / Âmbar)
+     ====================================================================== */
+  function renderDonutSvg(items, total) {
+    const size = 128;
+    const stroke = 20;
+    const radius = (size - stroke) / 2;
+    const circ = 2 * Math.PI * radius;
+    let offset = 0;
+
+    if (!items.length || total <= 0) {
+      return `
+        <svg viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" style="transform:rotate(-90deg)">
+          <circle cx="${size / 2}" cy="${size / 2}" r="${radius}" fill="none" stroke="#E2E8F0" stroke-width="${stroke}" />
+        </svg>
+      `;
+    }
+
+    const slices = items.map((it) => {
+      const frac = it.value / total;
+      const dash = Math.max(0, frac * circ - 1.5);
+      const seg = `<circle cx="${size / 2}" cy="${size / 2}" r="${radius}" fill="none" stroke="${esc(it.color)}" stroke-width="${stroke}" stroke-dasharray="${dash} ${circ}" stroke-dashoffset="${-offset}" />`;
+      offset += frac * circ;
+      return seg;
+    }).join('');
+
+    return `<svg viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" style="transform:rotate(-90deg)">${slices}</svg>`;
+  }
+
+  function renderMetas(state) {
+    const investments = state.investments || [];
+    const fixedMonthly = (state.recurring || [])
+      .filter((r) => r.active !== false && r.type === 'expense')
+      .reduce((s, r) => s + (Number(r.amount) || 0), 0);
+    const suggested6m = fixedMonthly > 0 ? fixedMonthly * 6 : 0;
+
+    const totalSaved = investments.reduce((s, i) => s + (Number(i.currentAmount) || 0), 0);
+    const totalTarget = investments.reduce((s, i) => s + (Number(i.targetAmount) || 0), 0);
+    const totalPct = totalTarget > 0 ? Math.min(100, Math.round((totalSaved / totalTarget) * 100)) : 0;
+    const totalMissing = Math.max(0, totalTarget - totalSaved);
+
+    const rSize = 84;
+    const rStroke = 8;
+    const rRad = (rSize - rStroke) / 2;
+    const rCirc = 2 * Math.PI * rRad;
+    const rDash = (totalPct / 100) * rCirc;
+
+    const investmentsHtml = investments.length
+      ? investments.map((inv) => {
+          const cur = Number(inv.currentAmount) || 0;
+          const tgt = Number(inv.targetAmount) || 0;
+          const pct = tgt > 0 ? Math.min(100, Math.round((cur / tgt) * 100)) : 0;
+          const missing = Math.max(0, tgt - cur);
+          const col = inv.color || '#047857';
+      const iconKey = FinApp.UI_ICONS[inv.icon]
+            ? inv.icon
+            : (FinApp.INVESTMENT_KINDS.find((k) => k.id === inv.kind) || {}).icon || 'target';
+          return `
+            <div class="inv-card">
+              <div class="inv-top">
+                <div class="inv-icon" style="background:${esc(col)}14;color:${esc(col)}">${FinApp.renderUiIcon(iconKey, 20)}</div>
+                <div class="inv-info">
+                  <h3 class="inv-name">${esc(inv.name)}</h3>
+                  <div class="inv-notes">${esc(inv.notes || (tgt > 0 ? (missing > 0 ? `Faltam ${FinApp.formatBRL(missing)}` : 'Meta alcançada! 🎉') : 'Sem meta definida'))}</div>
+                </div>
+                ${tgt > 0 ? `<span class="inv-pct-pill" style="background:${esc(col)}16;color:${esc(col)}">${pct}%</span>` : ''}
+              </div>
+              <div class="inv-nums">
+                <strong>${FinApp.formatBRL(cur)}</strong>
+                <span>${tgt > 0 ? `Meta: ${FinApp.formatBRL(tgt)}` : 'Valor livre'}</span>
+              </div>
+              ${tgt > 0 ? `
+                <div class="progress-track">
+                  <div class="progress-fill" style="width:${pct}%;background:${esc(col)}"></div>
+                </div>
+              ` : ''}
+              <div class="inv-actions">
+                <button class="btn-inv-add" data-action="inv-deposit" data-id="${esc(inv.id)}">＋ Guardar</button>
+                <button class="btn-inv-soft" data-action="inv-withdraw" data-id="${esc(inv.id)}">－ Resgatar</button>
+                <button class="btn-inv-soft" data-action="edit-inv" data-id="${esc(inv.id)}" title="Editar ou excluir">Editar</button>
+              </div>
+            </div>
+          `;
+        }).join('')
+      : `
+        <div class="card">
+          <div class="empty-state" style="padding:18px 12px">
+            <h3>Nenhum investimento ainda</h3>
+            <p>Crie caixinhas para Reserva de emergência, Viagem, Compra planejada ou o que você quiser!</p>
+            <button class="btn btn-primary btn-sm" data-action="new-inv">＋ Criar 1º objetivo</button>
+          </div>
+        </div>
+      `;
+
+    // Monthly Category Budgets
+    const monthTxs = state.transactions.filter((t) => t.date && t.date.startsWith(state.currentMonth) && t.type === 'expense');
+    const spentByCat = new Map();
+    for (const tx of monthTxs) {
+      spentByCat.set(tx.categoryId, (spentByCat.get(tx.categoryId) || 0) + (Number(tx.amount) || 0));
+    }
+
+    const limits = state.budgets || {};
+    const budgetEntries = Object.entries(limits)
+      .filter(([, lim]) => Number(lim) > 0)
+      .map(([catId, lim]) => ({
+        cat: findCat(state, catId),
+        limit: Number(lim),
+        spent: spentByCat.get(catId) || 0
+      }))
+      .sort((a, b) => (b.spent / b.limit) - (a.spent / a.limit));
+
+    const totalBudgeted = budgetEntries.reduce((s, b) => s + b.limit, 0);
+    const totalBudgetSpent = budgetEntries.reduce((s, b) => s + b.spent, 0);
+
+    const budgetsHtml = budgetEntries.length
+      ? `
+        <div class="breakdown-list">
+          ${budgetEntries.map((b) => {
+            const p = Math.round((b.spent / b.limit) * 100);
+            const cls = p >= 100 ? 'over' : p >= 80 ? 'warn' : 'ok';
+            const fillColor = p >= 100 ? '#DC2626' : p >= 80 ? '#D97706' : '#059669';
+            const statusText = p >= 100 ? `Estourou (${p}%)` : p >= 80 ? `Atenção (${p}%)` : `${p}% usado`;
+            return `
+              <div class="budget-item ${cls === 'ok' ? '' : cls}">
+                <div class="budget-top">
+                  <span style="display:inline-flex;align-items:center;gap:6px">${FinApp.renderCategoryIcon(b.cat, 15)} ${esc(b.cat.name)}</span>
+                  <span class="budget-status ${cls}">${statusText}</span>
+                </div>
+                <div class="progress-track">
+                  <div class="progress-fill" style="width:${Math.min(100, p)}%;background:${fillColor}"></div>
+                </div>
+                <div class="card-dates-row">
+                  <span>Gasto: <strong>${FinApp.formatBRL(b.spent)}</strong></span>
+                  <span>Limite: <strong>${FinApp.formatBRL(b.limit)}</strong></span>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `
+      : `<p class="small-note">Nenhum limite definido ainda. Toque em <strong>Configurar</strong> para definir quanto quer gastar em Mercado, Energia, Lazer, etc.</p>`;
+
+    // Donut chart of month's expenses
+    const totalExp = monthTxs.reduce((s, t) => s + (Number(t.amount) || 0), 0);
+    const sortedExp = Array.from(spentByCat.entries()).sort((a, b) => b[1] - a[1]);
+    const topSlices = sortedExp.slice(0, 5).map(([cid, val]) => {
+      const c = findCat(state, cid);
+      return { name: c.name, color: c.color, value: val };
+    });
+    const restVal = sortedExp.slice(5).reduce((s, [, v]) => s + v, 0);
+    if (restVal > 0) {
+      topSlices.push({ name: 'Outras', color: '#94A3B8', value: restVal });
+    }
+
+    return `
+      <div class="tab-section">
+        ${renderMigrationBanner(state)}
+        ${renderDemoBanner(state)}
+
+        <div class="reserve-hero">
+          <div class="reserve-top">
+            <div class="ring-wrap">
+              <svg viewBox="0 0 ${rSize} ${rSize}" width="${rSize}" height="${rSize}">
+                <circle cx="${rSize / 2}" cy="${rSize / 2}" r="${rRad}" fill="none" stroke="#E2E8F0" stroke-width="${rStroke}" />
+                <circle cx="${rSize / 2}" cy="${rSize / 2}" r="${rRad}" fill="none" stroke="#047857" stroke-width="${rStroke}" stroke-linecap="round" stroke-dasharray="${rDash} ${rCirc}" />
+              </svg>
+              <span class="ring-pct">${totalPct}%</span>
+            </div>
+            <div class="reserve-info">
+              <div class="reserve-label">Total em investimentos e metas</div>
+              <div class="reserve-amount">${FinApp.formatBRL(totalSaved)}</div>
+              <div class="reserve-meta-sub">
+                ${totalTarget > 0 ? `Meta total: ${FinApp.formatBRL(totalTarget)} · ${totalMissing > 0 ? `Faltam ${FinApp.formatBRL(totalMissing)}` : 'Metas alcançadas!'}` : `${investments.length} ${investments.length === 1 ? 'objetivo ativo' : 'objetivos ativos'}`}
+              </div>
+            </div>
+          </div>
+          ${suggested6m > 0 ? `<div class="reserve-hint">Dica: pelos seus gastos fixos (${FinApp.formatBRL(fixedMonthly)}/mês), uma reserva de 6 meses equivale a <strong>${FinApp.formatBRL(suggested6m)}</strong>.</div>` : ''}
+          <button class="btn btn-primary btn-block" data-action="new-inv">＋ Novo investimento ou meta</button>
+        </div>
+
+        <h3 class="section-subhead">Meus investimentos e objetivos (${investments.length})</h3>
+        ${investmentsHtml}
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Orçamento de ${esc(FinApp.formatMonthLabel(state.currentMonth))}</h2>
+            <button class="card-link" data-action="config-budgets">Configurar</button>
+          </div>
+          ${budgetEntries.length ? `
+            <p class="small-note" style="margin-bottom:10px">
+              Total orçado: <strong>${FinApp.formatBRL(totalBudgeted)}</strong> · Gasto: <strong class="${totalBudgetSpent > totalBudgeted ? 'text-red' : 'text-green'}">${FinApp.formatBRL(totalBudgetSpent)}</strong>
+            </p>
+          ` : ''}
+          ${budgetsHtml}
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Distribuição dos gastos</h2>
+          </div>
+          ${totalExp > 0 ? `
+            <div class="donut-layout">
+              <div class="donut-svg-wrap">
+                ${renderDonutSvg(topSlices, totalExp)}
+                <div class="donut-center">
+                  <div class="donut-center-lbl">Total</div>
+                  <div class="donut-center-val">${FinApp.formatBRL(totalExp)}</div>
+                </div>
+              </div>
+              <div class="donut-legend">
+                ${topSlices.map((sl) => `
+                  <div class="donut-leg-row">
+                    <span class="donut-leg-left">
+                      <span class="cat-dot" style="background:${esc(sl.color)}"></span>
+                      <span>${esc(sl.name)}</span>
+                    </span>
+                    <strong>${Math.round((sl.value / totalExp) * 100)}%</strong>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          ` : `<p class="small-note">Lance despesas neste mês para ver o gráfico por categoria.</p>`}
+        </div>
+      </div>
+    `;
+  }
+
+  /* ======================================================================
+     Tab 5: Meses / Histórico (Índigo)
+     ====================================================================== */
+  function renderHistorico(state) {
+    // Gather last 6 months ending at current real month or latest month with tx
+    const monthSet = new Set();
+    const base = FinApp.currentMonthKey();
+    for (let i = 0; i < 6; i++) {
+      monthSet.add(FinApp.shiftMonth(base, -i));
+    }
+    for (const tx of state.transactions) {
+      if (tx.date && tx.date.length >= 7) {
+        monthSet.add(tx.date.slice(0, 7));
+      }
+    }
+    const allMonths = Array.from(monthSet).sort().reverse();
+    const summaries = allMonths.map((mk) => ({
+      monthKey: mk,
+      ...calcMonthTotals(state.transactions, mk)
+    }));
+
+    const greenMonths = summaries.filter((s) => s.count > 0 && s.balance > 0).length;
+    const redMonths = summaries.filter((s) => s.count > 0 && s.balance < 0).length;
+
+    const chartMonths = summaries.slice(0, 6).reverse();
+    const maxVal = Math.max(
+      1,
+      ...chartMonths.flatMap((m) => [m.income, m.expense])
+    );
+
+    const chartHtml = chartMonths.map((m) => {
+      const hIn = m.income > 0 ? Math.max(8, Math.round((m.income / maxVal) * 100)) : 4;
+      const hOut = m.expense > 0 ? Math.max(8, Math.round((m.expense / maxVal) * 100)) : 4;
+      const dotColor = m.count === 0 ? '#CBD5E1' : m.balance > 0 ? '#059669' : m.balance < 0 ? '#DC2626' : '#64748B';
+      return `
+        <div class="bar-col" data-action="open-month" data-month="${esc(m.monthKey)}" title="${esc(FinApp.formatMonthLabel(m.monthKey))}">
+          <div class="bar-pair">
+            <div class="bar in" style="height:${hIn}%"></div>
+            <div class="bar out" style="height:${hOut}%"></div>
+          </div>
+          <span class="bar-status-dot" style="background:${dotColor}"></span>
+          <span class="bar-label">${esc(FinApp.formatMonthShort(m.monthKey))}</span>
+        </div>
+      `;
+    }).join('');
+
+    const rowsHtml = summaries.map((m) => {
+      let tagClass = 'neutral';
+      let tagText = 'Sem lançamentos';
+      const projected = m.income - m.expense;
+      if (m.count > 0) {
+        if (projected > 0) { tagClass = 'green'; tagText = 'Fechou no verde'; }
+        else if (projected < 0) { tagClass = 'red'; tagText = 'Fechou no vermelho'; }
+        else { tagClass = 'neutral'; tagText = 'Zerado'; }
+      }
+      return `
+        <button class="history-row" data-action="open-month" data-month="${esc(m.monthKey)}">
+          <div>
+            <div class="history-month-name">${esc(FinApp.formatMonthLabel(m.monthKey))}</div>
+            <div class="history-month-sub">
+              ↗ ${FinApp.formatBRL(m.income)} · ↙ ${FinApp.formatBRL(m.expense)}
+            </div>
+          </div>
+          <div style="text-align:right">
+            <div class="tx-amount ${projected > 0 ? 'income' : projected < 0 ? 'expense' : ''}">
+              ${FinApp.formatBRL(projected, true)}
+            </div>
+            <span class="status-tag ${tagClass}">${tagText}</span>
+          </div>
+        </button>
+      `;
+    }).join('');
+
+    return `
+      <div class="tab-section">
+        <div class="history-summary-grid">
+          <div class="history-pill-card green">
+            <div class="history-pill-num">${greenMonths}</div>
+            <div class="history-pill-label">${greenMonths === 1 ? 'mês no verde' : 'meses no verde'}</div>
+          </div>
+          <div class="history-pill-card red">
+            <div class="history-pill-num">${redMonths}</div>
+            <div class="history-pill-label">${redMonths === 1 ? 'mês no vermelho' : 'meses no vermelho'}</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Entradas × Saídas (6 meses)</h2>
+            <div class="legend-row">
+              <span><i class="legend-dot" style="background:var(--green)"></i>Entr.</span>
+              <span><i class="legend-dot" style="background:var(--red)"></i>Saíd.</span>
+            </div>
+          </div>
+          <div class="bar-chart">${chartHtml}</div>
+          <p class="small-note" style="margin-top:10px;text-align:center">Toque em um mês para abrir o resumo dele.</p>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Todos os meses</h2>
+          </div>
+          ${rowsHtml}
+        </div>
+      </div>
+    `;
+  }
+
+  /* ======================================================================
+     Tab 5: Ajustes (Azul Escuro / Slate)
+     ====================================================================== */
+  function renderAjustes(state) {
+    const expCats = state.categories.filter((c) => c.type === 'expense');
+    const incCats = state.categories.filter((c) => c.type === 'income');
+    const storageInfo = FinApp.db.isFallback() ? 'localStorage (modo simples)' : 'IndexedDB (local no aparelho)';
+
+    const user = state.user;
+
+    return `
+      <div class="tab-section">
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Conta e sincronização</h2>
+          </div>
+          ${user ? `
+            <div class="account-cloud-box">
+              <span class="cloud-status-pill"><span class="cloud-status-dot"></span>Conectado à nuvem (Supabase)</span>
+              <strong style="font-size:0.88rem">${esc(user.email)}</strong>
+              <span class="small-note">Seus dados sincronizam automaticamente entre celular e computador.</span>
+            </div>
+            <div class="settings-group-list">
+              <button class="setting-btn" data-action="sync-now">
+                <div>
+                  Sincronizar agora
+                  <small>Busca as alterações mais recentes da nuvem</small>
+                </div>
+                <span>↻</span>
+              </button>
+              <button class="setting-btn" data-action="migrate-local-to-cloud" ${!state.pendingLocalMigration ? 'hidden' : ''}>
+                <div>
+                  Enviar dados locais para a nuvem
+                  <small>Sobe os lançamentos antigos deste aparelho</small>
+                </div>
+                <span>↑</span>
+              </button>
+              <button class="setting-btn danger" data-action="logout">
+                <div>
+                  Sair da conta
+                  <small>Permite entrar com outro e-mail e senha</small>
+                </div>
+                <span>→</span>
+              </button>
+            </div>
+          ` : `
+            <div class="account-cloud-box">
+              <span class="cloud-status-pill" style="color:var(--text-muted)"><span class="cloud-status-dot off"></span>Usando só neste aparelho</span>
+              <span class="small-note">Entre com e-mail e senha para salvar na nuvem e acessar de qualquer celular.</span>
+            </div>
+            <button class="btn btn-primary btn-block" data-action="open-login">Entrar ou criar conta</button>
+          `}
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Categorias de saída (${expCats.length})</h2>
+            <button class="card-link" data-action="new-category" data-type="expense">+ Nova</button>
+          </div>
+          <div class="cat-grid">
+            ${expCats.map((c) => `
+              <button class="cat-chip-edit" data-action="edit-category" data-id="${esc(c.id)}">
+                ${FinApp.renderCategoryIcon(c, 14)}
+                <span>${esc(c.name)}</span>
+              </button>
+            `).join('')}
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Categorias de entrada (${incCats.length})</h2>
+            <button class="card-link" data-action="new-category" data-type="income">+ Nova</button>
+          </div>
+          <div class="cat-grid">
+            ${incCats.map((c) => `
+              <button class="cat-chip-edit" data-action="edit-category" data-id="${esc(c.id)}">
+                ${FinApp.renderCategoryIcon(c, 14)}
+                <span>${esc(c.name)}</span>
+              </button>
+            `).join('')}
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Contas fixas e salário</h2>
+            <button class="card-link" data-action="manage-recurring">Gerenciar (${(state.recurring || []).length})</button>
+          </div>
+          <p class="small-note">Configure salário mensal, aluguel, energia, internet, plano de celular e serviços gerais para gerar todo mês com 1 toque.</p>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Backup e dados no aparelho</h2>
+          </div>
+          <p class="small-note" style="margin-bottom:12px">
+            Seus dados ficam salvos só aqui (${esc(storageInfo)}). Faça backup de vez em quando para não perder nada se trocar de celular.
+          </p>
+          <div class="settings-group-list">
+            <button class="setting-btn" data-action="export-backup">
+              <div>
+                Exportar backup (JSON)
+                <small>Baixa uma cópia com ${state.transactions.length} lançamentos</small>
+              </div>
+              <span>↓</span>
+            </button>
+            <button class="setting-btn" data-action="import-backup">
+              <div>
+                Importar backup (JSON)
+                <small>Restaura seus dados salvos anteriormente</small>
+              </div>
+              <span>↑</span>
+            </button>
+            <button class="setting-btn" data-action="load-demo">
+              <div>
+                Carregar dados de exemplo
+                <small>Útil para ver meses no verde e no vermelho</small>
+              </div>
+              <span>✨</span>
+            </button>
+            <button class="setting-btn danger" data-action="reset-all">
+              <div>
+                Apagar todos os lançamentos
+                <small>Mantém suas categorias e bancos padrão</small>
+              </div>
+              <span>🗑</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Evolução do Finanças Azul</h2>
+          </div>
+          <div class="roadmap-item">
+            <span class="roadmap-badge done">Etapa 1</span>
+            <span>Resumo verde/vermelho, extrato, categorias de casa, bancos, histórico e backup local (PWA).</span>
+          </div>
+          <div class="roadmap-item">
+            <span class="roadmap-badge done">Etapa 2</span>
+            <span>Contas fixas recorrentes (salário, casa), formas de pagamento, limites/datas dos cartões e empréstimo.</span>
+          </div>
+          <div class="roadmap-item">
+            <span class="roadmap-badge done">Etapa 3</span>
+            <span>Aba Metas com cofre de reserva de emergência, orçamento mensal por categoria e gráfico de rosca.</span>
+          </div>
+          <div class="roadmap-item">
+            <span class="roadmap-badge next">Etapa 4</span>
+            <span>Importação de extrato CSV, OFX e PDF (Bradesco, PicPay, Nubank).</span>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  FinApp.ui = {
+    calcMonthTotals,
+    renderTab(state) {
+      switch (state.tab) {
+        case 'resumo': return renderResumo(state);
+        case 'lancamentos': return renderLancamentos(state);
+        case 'contas': return renderContas(state);
+        case 'metas': return renderMetas(state);
+        case 'historico': return renderHistorico(state);
+        case 'ajustes': return renderAjustes(state);
+        default: return renderResumo(state);
+      }
+    }
+  };
+})();

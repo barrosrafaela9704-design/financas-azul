@@ -1,0 +1,1664 @@
+(function () {
+  const FinApp = (window.FinApp = window.FinApp || {});
+  const esc = FinApp.escapeHtml;
+
+  const state = {
+    tab: 'resumo',
+    currentMonth: FinApp.currentMonthKey(),
+    transactions: [],
+    categories: [],
+    accounts: [],
+    recurring: [],
+    reserveConfig: { targetAmount: 0, autoMonths: 6, initialBalance: 0 },
+    investments: [],
+    budgets: {},
+    user: null,
+    offlineMode: false,
+    pendingLocalMigration: null,
+    filters: {
+      search: '',
+      type: 'all',
+      accountId: 'all',
+      categoryId: 'all',
+      paymentMethod: 'all'
+    },
+    selectedCardMonths: {}
+  };
+
+  let deferredInstallPrompt = null;
+  let toastTimer = null;
+
+  const els = {};
+
+  function cacheElements() {
+    els.headerTitle = document.getElementById('header-title');
+    els.headerSubtitle = document.getElementById('header-subtitle');
+    els.themeColor = document.getElementById('meta-theme-color');
+    els.monthNav = document.getElementById('month-nav');
+    els.monthLabel = document.getElementById('month-label');
+    els.monthStatusPill = document.getElementById('month-status-pill');
+    els.main = document.getElementById('app-main');
+    els.navItems = Array.from(document.querySelectorAll('.nav-item'));
+    els.modalBackdrop = document.getElementById('modal-backdrop');
+    els.modalTitle = document.getElementById('modal-title');
+    els.modalBody = document.getElementById('modal-body');
+    els.toast = document.getElementById('toast');
+    els.installBtn = document.getElementById('btn-install-pwa');
+    els.importInput = document.getElementById('import-json-input');
+  }
+
+  function showToast(msg) {
+    if (!els.toast) return;
+    els.toast.textContent = msg;
+    els.toast.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      els.toast.hidden = true;
+    }, 2600);
+  }
+
+  async function reloadData() {
+    const [transactions, categories, accounts, recurring, reserveConfig, investmentsRaw, budgets] = await Promise.all([
+      FinApp.db.getAll('transactions'),
+      FinApp.db.getAll('categories'),
+      FinApp.db.getAll('accounts'),
+      FinApp.db.getAll('recurring'),
+      FinApp.db.getSetting('reserve-config', { targetAmount: 0, autoMonths: 6, initialBalance: 0 }),
+      FinApp.db.getSetting('investments-config', null),
+      FinApp.db.getSetting('budgets-config', {})
+    ]);
+    state.transactions = transactions;
+    state.categories = categories.sort((a, b) => (a.name || '').localeCompare(b.name || '', 'pt-BR'));
+    state.accounts = accounts;
+    state.recurring = recurring.sort((a, b) => (a.dayOfMonth || 1) - (b.dayOfMonth || 1));
+    state.reserveConfig = reserveConfig || { targetAmount: 0, autoMonths: 6, initialBalance: 0 };
+    state.budgets = budgets || {};
+
+    // Non-destructive one-time migration of the user's existing reserve balance into Investments list
+    if (!Array.isArray(investmentsRaw)) {
+      const deposited = transactions
+        .filter((t) => t.categoryId === 'cat-reserva' && t.type === 'expense')
+        .reduce((s, t) => s + (Number(t.amount) || 0), 0);
+      const withdrawn = transactions
+        .filter((t) => t.categoryId === 'cat-resgate' && t.type === 'income')
+        .reduce((s, t) => s + (Number(t.amount) || 0), 0);
+      const carried = Math.max(0, (Number(state.reserveConfig.initialBalance) || 0) + deposited - withdrawn);
+      const fixedMonthly = state.recurring
+        .filter((r) => r.active !== false && r.type === 'expense')
+        .reduce((s, r) => s + (Number(r.amount) || 0), 0);
+      const autoTarget = fixedMonthly > 0 ? Math.round(fixedMonthly * (Number(state.reserveConfig.autoMonths) || 6) * 100) / 100 : 0;
+      const initialTarget = Number(state.reserveConfig.targetAmount) > 0
+        ? Number(state.reserveConfig.targetAmount)
+        : (autoTarget || 6000);
+      const seeded = [
+        {
+          id: 'inv-reserva',
+          name: 'Reserva de emergência',
+          kind: 'reserva',
+          icon: '🛡️',
+          color: '#047857',
+          currentAmount: Math.round(carried * 100) / 100,
+          targetAmount: initialTarget,
+          notes: 'Segurança financeira'
+        }
+      ];
+      state.investments = seeded;
+      await FinApp.db.putSetting('investments-config', seeded);
+    } else {
+      state.investments = investmentsRaw;
+    }
+  }
+
+  function renderHeader() {
+    const meta = FinApp.TAB_META[state.tab] || FinApp.TAB_META.resumo;
+    document.body.setAttribute('data-tab', state.tab);
+    els.headerTitle.textContent = meta.title;
+    els.headerSubtitle.textContent = meta.subtitle;
+    if (els.themeColor) els.themeColor.setAttribute('content', meta.color);
+
+    els.monthNav.hidden = !meta.showMonthNav;
+    els.monthLabel.textContent = FinApp.formatMonthLabel(state.currentMonth);
+
+    const totals = FinApp.ui.calcMonthTotals(state.transactions, state.currentMonth);
+    if (totals.count > 0) {
+      els.monthStatusPill.hidden = false;
+      if (totals.projectedBalance > 0) {
+        els.monthStatusPill.textContent = 'Verde';
+        els.monthStatusPill.className = 'month-pill green';
+      } else if (totals.projectedBalance < 0) {
+        els.monthStatusPill.textContent = 'Vermelho';
+        els.monthStatusPill.className = 'month-pill red';
+      } else {
+        els.monthStatusPill.textContent = 'Zerado';
+        els.monthStatusPill.className = 'month-pill neutral';
+      }
+    } else {
+      els.monthStatusPill.hidden = true;
+    }
+
+    els.navItems.forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.target === state.tab);
+    });
+  }
+
+  function render(preserveSearchFocus) {
+    renderHeader();
+    els.main.innerHTML = FinApp.ui.renderTab(state);
+    bindTabInputs();
+    if (preserveSearchFocus) {
+      const inp = document.getElementById('filter-search');
+      if (inp) {
+        inp.focus();
+        const len = inp.value.length;
+        inp.setSelectionRange(len, len);
+      }
+    }
+  }
+
+  function bindTabInputs() {
+    const search = document.getElementById('filter-search');
+    if (search) {
+      search.addEventListener('input', (e) => {
+        state.filters.search = e.target.value;
+        render(true);
+      });
+    }
+    const accSel = document.getElementById('filter-account');
+    if (accSel) {
+      accSel.addEventListener('change', (e) => {
+        state.filters.accountId = e.target.value;
+        render();
+      });
+    }
+    const catSel = document.getElementById('filter-category');
+    if (catSel) {
+      catSel.addEventListener('change', (e) => {
+        state.filters.categoryId = e.target.value;
+        render();
+      });
+    }
+    const paySel = document.getElementById('filter-payment');
+    if (paySel) {
+      paySel.addEventListener('change', (e) => {
+        state.filters.paymentMethod = e.target.value;
+        render();
+      });
+    }
+  }
+
+  function openModal(title, html) {
+    els.modalTitle.textContent = title;
+    els.modalBody.innerHTML = html;
+    els.modalBackdrop.hidden = false;
+  }
+
+  function closeModal() {
+    els.modalBackdrop.hidden = true;
+    els.modalBody.innerHTML = '';
+  }
+
+  /* ======================================================================
+     Modal: Transaction (Create / Edit + Payment Method + Installments!)
+     ====================================================================== */
+  function openTxModal(existing, presetType, presetAccountId, presetPayment, presetCategoryId) {
+    const isEdit = Boolean(existing);
+    let currentType = isEdit ? existing.type : (presetType || 'expense');
+    let currentPayment = isEdit
+      ? (existing.paymentMethod || (existing.type === 'income' ? 'transfer' : 'pix'))
+      : (presetPayment || (currentType === 'income' ? 'transfer' : 'pix'));
+    const initialCategoryId = isEdit ? existing.categoryId : (presetCategoryId || null);
+    const initialAccountId = isEdit ? existing.accountId : (presetAccountId || (state.accounts[0] && state.accounts[0].id));
+    const defaultDate = isEdit
+      ? existing.date
+      : (state.currentMonth === FinApp.currentMonthKey()
+          ? FinApp.todayISO()
+          : `${state.currentMonth}-01`);
+    const isInstallmentItem = isEdit && existing.installmentTotal > 1;
+    const groupSiblings = isInstallmentItem
+      ? state.transactions.filter((t) => t.installmentGroupId && t.installmentGroupId === existing.installmentGroupId)
+      : [];
+
+    function buildCategoryOptions(type, selectedId) {
+      const list = state.categories.filter((c) => c.type === type);
+      return list.map((c) => `<option value="${esc(c.id)}" ${c.id === selectedId ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
+    }
+
+    function buildAccountOptions(payMethod, selectedId) {
+      const credits = state.accounts.filter((a) => a.kind === 'credit');
+      const others = state.accounts.filter((a) => a.kind !== 'credit');
+      if (payMethod === 'credit' && credits.length) {
+        const list = [...credits, ...others];
+        return list.map((a) => `<option value="${esc(a.id)}" ${a.id === selectedId ? 'selected' : ''}>${esc(a.name)}</option>`).join('');
+      }
+      return state.accounts.map((a) => `<option value="${esc(a.id)}" ${a.id === selectedId ? 'selected' : ''}>${esc(a.name)}</option>`).join('');
+    }
+
+    const html = `
+      <form class="form-stack" id="tx-form">
+        <div class="type-toggle">
+          <button type="button" class="type-btn expense ${currentType === 'expense' ? 'active' : ''}" data-tx-type="expense">↙ Saída</button>
+          <button type="button" class="type-btn income ${currentType === 'income' ? 'active' : ''}" data-tx-type="income">↗ Entrada</button>
+        </div>
+
+        ${isInstallmentItem ? `
+          <div class="installment-preview">
+            Parcela <strong>${existing.installmentNumber}/${existing.installmentTotal}</strong> deste parcelamento (${groupSiblings.length} parcelas registradas).
+          </div>
+        ` : ''}
+
+        <div class="field-row">
+          <div class="field">
+            <label for="tx-amount" id="tx-amount-label">Valor (R$)</label>
+            <input id="tx-amount" inputmode="decimal" placeholder="0,00" required value="${isEdit ? String(existing.amount).replace('.', ',') : ''}" />
+          </div>
+          <div class="field">
+            <label for="tx-date">${!isEdit ? 'Data / 1ª parcela' : 'Data'}</label>
+            <input id="tx-date" type="date" required value="${esc(defaultDate)}" />
+          </div>
+        </div>
+
+        <div class="field">
+          <label>Forma de pagamento</label>
+          <div class="pay-method-grid" id="pay-method-grid">
+            ${FinApp.PAYMENT_METHODS.map((pm) => `
+              <button type="button" class="pay-chip ${pm.id === currentPayment ? 'active' : ''}" data-pay="${esc(pm.id)}">
+                <span class="pay-ico">${FinApp.renderUiIcon(pm.svgKey, 16)}</span>
+                <span>${esc(pm.short)}</span>
+              </button>
+            `).join('')}
+          </div>
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <label for="tx-account" id="tx-account-label">${currentPayment === 'credit' ? 'Qual cartão?' : 'Conta / Banco'}</label>
+            <select id="tx-account" required>
+              ${buildAccountOptions(currentPayment, initialAccountId)}
+            </select>
+          </div>
+          <div class="field">
+            <label for="tx-category">Categoria</label>
+            <select id="tx-category" required>
+              ${buildCategoryOptions(currentType, initialCategoryId)}
+            </select>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="tx-desc">Descrição</label>
+          <input id="tx-desc" type="text" placeholder="Ex: Internet, Plano de celular, Serviços gerais..." value="${isEdit ? esc(existing.description || '') : ''}" />
+        </div>
+
+        ${!isEdit ? `
+          <div class="installment-box" id="installment-box" ${currentType === 'income' ? 'hidden' : ''}>
+            <div class="field-row">
+              <div class="field">
+                <label for="tx-installments">Parcelas (1x a 60x)</label>
+                <input id="tx-installments" type="number" min="1" max="60" value="1" />
+              </div>
+              <div class="field">
+                <label for="tx-inst-mode">Valor informado é:</label>
+                <select id="tx-inst-mode">
+                  <option value="installment">Da parcela</option>
+                  <option value="total">Total da compra</option>
+                </select>
+              </div>
+            </div>
+            <div class="installment-preview" id="tx-inst-preview" hidden></div>
+          </div>
+        ` : ''}
+
+        <div class="field">
+          <label for="tx-notes">Observação (opcional)</label>
+          <textarea id="tx-notes" rows="2" placeholder="Algum detalhe para lembrar depois...">${isEdit ? esc(existing.notes || '') : ''}</textarea>
+        </div>
+
+        <label class="checkbox-row">
+          <input id="tx-paid" type="checkbox" ${!isEdit || existing.paid !== false ? 'checked' : ''} />
+          <span id="tx-paid-label">${currentType === 'income' ? 'Já recebido' : 'Já pago'}</span>
+        </label>
+
+        <div class="modal-actions">
+          ${isEdit ? `<button type="button" class="btn btn-danger" id="btn-delete-tx">Excluir</button>` : ''}
+          ${isInstallmentItem && groupSiblings.length > 1 ? `<button type="button" class="btn btn-danger btn-sm" id="btn-delete-group">Excluir todas (${groupSiblings.length})</button>` : ''}
+          <button type="submit" class="btn btn-primary" style="flex:1">${isEdit ? 'Salvar alterações' : 'Salvar lançamento'}</button>
+        </div>
+      </form>
+    `;
+
+    openModal(isEdit ? 'Editar lançamento' : 'Novo lançamento', html);
+
+    const form = document.getElementById('tx-form');
+    const catSelect = document.getElementById('tx-category');
+    const accSelect = document.getElementById('tx-account');
+    const accLabel = document.getElementById('tx-account-label');
+    const paidLabel = document.getElementById('tx-paid-label');
+    const instBox = document.getElementById('installment-box');
+    const instInput = document.getElementById('tx-installments');
+    const instMode = document.getElementById('tx-inst-mode');
+    const instPreview = document.getElementById('tx-inst-preview');
+    const amountInput = document.getElementById('tx-amount');
+    const dateInput = document.getElementById('tx-date');
+
+    function syncPaymentUI() {
+      form.querySelectorAll('[data-pay]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.pay === currentPayment);
+      });
+      accLabel.textContent = currentPayment === 'credit' ? 'Qual cartão?' : 'Conta / Banco';
+      const prevAcc = accSelect.value;
+      let nextAcc = prevAcc;
+      if (currentPayment === 'credit') {
+        const chosen = state.accounts.find((a) => a.id === prevAcc);
+        if (!chosen || chosen.kind !== 'credit') {
+          const firstCard = state.accounts.find((a) => a.kind === 'credit');
+          if (firstCard) nextAcc = firstCard.id;
+        }
+      } else if (currentPayment === 'cash' && !isEdit) {
+        const cashAcc = state.accounts.find((a) => a.kind === 'cash');
+        if (cashAcc) nextAcc = cashAcc.id;
+      }
+      accSelect.innerHTML = buildAccountOptions(currentPayment, nextAcc);
+    }
+
+    form.querySelectorAll('[data-pay]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        currentPayment = btn.dataset.pay;
+        syncPaymentUI();
+      });
+    });
+
+    function updateInstallmentPreview() {
+      if (!instPreview || !instInput || !instMode) return;
+      const n = Math.max(1, Math.min(60, parseInt(instInput.value, 10) || 1));
+      if (currentType !== 'expense' || n <= 1) {
+        instPreview.hidden = true;
+        return;
+      }
+      const rawVal = FinApp.parseMoneyInput(amountInput.value);
+      const baseDate = dateInput.value || defaultDate;
+      const firstMk = baseDate.slice(0, 7);
+      const lastMk = FinApp.shiftMonth(firstMk, n - 1);
+      if (!Number.isFinite(rawVal) || rawVal <= 0) {
+        instPreview.textContent = `Será dividido em ${n} parcelas: de ${FinApp.formatMonthShortYear(firstMk)} até ${FinApp.formatMonthShortYear(lastMk)}.`;
+      } else {
+        const perMonth = instMode.value === 'total' ? Math.round((rawVal / n) * 100) / 100 : rawVal;
+        const total = instMode.value === 'total' ? rawVal : Math.round(rawVal * n * 100) / 100;
+        instPreview.textContent = `${n}x de ${FinApp.formatBRL(perMonth)} = ${FinApp.formatBRL(total)} • faturas de ${FinApp.formatMonthShortYear(firstMk)} até ${FinApp.formatMonthShortYear(lastMk)}.`;
+      }
+      instPreview.hidden = false;
+    }
+
+    if (instInput) {
+      instInput.addEventListener('input', updateInstallmentPreview);
+      instMode.addEventListener('change', updateInstallmentPreview);
+      amountInput.addEventListener('input', updateInstallmentPreview);
+      dateInput.addEventListener('change', updateInstallmentPreview);
+    }
+
+    form.querySelectorAll('[data-tx-type]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        currentType = btn.dataset.txType;
+        form.querySelectorAll('[data-tx-type]').forEach((b) => {
+          b.classList.toggle('active', b.dataset.txType === currentType);
+        });
+        catSelect.innerHTML = buildCategoryOptions(currentType, null);
+        paidLabel.textContent = currentType === 'income' ? 'Já recebido' : 'Já pago';
+        if (instBox) instBox.hidden = currentType !== 'expense';
+        if (!isEdit) {
+          currentPayment = currentType === 'income' ? 'transfer' : 'pix';
+          syncPaymentUI();
+        }
+        updateInstallmentPreview();
+      });
+    });
+
+    if (isEdit) {
+      document.getElementById('btn-delete-tx').addEventListener('click', async () => {
+        if (!confirm(isInstallmentItem ? 'Excluir SOMENTE esta parcela?' : 'Excluir este lançamento?')) return;
+        await FinApp.db.remove('transactions', existing.id);
+        await reloadData();
+        closeModal();
+        render();
+        showToast(isInstallmentItem ? 'Parcela excluída.' : 'Lançamento excluído.');
+      });
+      const delGrp = document.getElementById('btn-delete-group');
+      if (delGrp) {
+        delGrp.addEventListener('click', async () => {
+          if (!confirm(`Excluir TODAS as ${groupSiblings.length} parcelas deste parcelamento?`)) return;
+          for (const sib of groupSiblings) {
+            await FinApp.db.remove('transactions', sib.id);
+          }
+          await reloadData();
+          closeModal();
+          render();
+          showToast('Todas as parcelas foram excluídas.');
+        });
+      }
+    }
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const amount = FinApp.parseMoneyInput(amountInput.value);
+      if (!Number.isFinite(amount) || amount <= 0) {
+        showToast('Informe um valor válido maior que zero.');
+        return;
+      }
+      const date = dateInput.value || FinApp.todayISO();
+      const description = document.getElementById('tx-desc').value.trim();
+      const categoryId = catSelect.value;
+      const accountId = accSelect.value;
+      const notes = document.getElementById('tx-notes').value.trim();
+      const paid = document.getElementById('tx-paid').checked;
+
+      const nInstallments = (!isEdit && currentType === 'expense' && instInput)
+        ? Math.max(1, Math.min(60, parseInt(instInput.value, 10) || 1))
+        : 1;
+
+      if (nInstallments > 1) {
+        const mode = instMode ? instMode.value : 'installment';
+        const perInstallment = mode === 'total'
+          ? Math.round((amount / nInstallments) * 100) / 100
+          : amount;
+        const groupId = FinApp.uid('grp');
+        const records = [];
+        for (let i = 0; i < nInstallments; i++) {
+          const instDate = FinApp.addMonthsToDate(date, i);
+          records.push({
+            id: FinApp.uid('tx'),
+            type: 'expense',
+            amount: perInstallment,
+            date: instDate,
+            description,
+            categoryId,
+            accountId,
+            paymentMethod: currentPayment,
+            notes,
+            paid: i === 0 ? paid : false,
+            installmentGroupId: groupId,
+            installmentNumber: i + 1,
+            installmentTotal: nInstallments,
+            isDemo: false,
+            createdAt: Date.now() + i
+          });
+        }
+        await FinApp.db.putMany('transactions', records);
+        state.currentMonth = date.slice(0, 7);
+        state.selectedCardMonths[accountId] = date.slice(0, 7);
+        await reloadData();
+        closeModal();
+        render();
+        showToast(`${nInstallments} parcelas criadas!`);
+      } else {
+        const record = {
+          id: isEdit ? existing.id : FinApp.uid('tx'),
+          type: currentType,
+          amount,
+          date,
+          description,
+          categoryId,
+          accountId,
+          paymentMethod: currentPayment,
+          recurringId: isEdit ? existing.recurringId : undefined,
+          notes,
+          paid,
+          installmentGroupId: isEdit ? existing.installmentGroupId : undefined,
+          installmentNumber: isEdit ? existing.installmentNumber : undefined,
+          installmentTotal: isEdit ? existing.installmentTotal : undefined,
+          isDemo: isEdit ? Boolean(existing.isDemo) : false,
+          createdAt: isEdit ? (existing.createdAt || Date.now()) : Date.now()
+        };
+        await FinApp.db.put('transactions', record);
+        state.currentMonth = date.slice(0, 7);
+        await reloadData();
+        closeModal();
+        render();
+        showToast(isEdit ? 'Lançamento atualizado!' : 'Lançamento salvo!');
+      }
+    });
+
+    setTimeout(() => {
+      if (amountInput && !isEdit) amountInput.focus();
+    }, 80);
+  }
+
+  /* ======================================================================
+     Modal: Recurring / Fixed Bills & Salary
+     ====================================================================== */
+  function openRecurringManagerModal() {
+    const listHtml = state.recurring.length
+      ? state.recurring.map((r) => {
+          const isInc = r.type === 'income';
+          const pm = FinApp.getPaymentMethod(r.paymentMethod || (isInc ? 'transfer' : 'pix'));
+          return `
+            <div class="rec-row">
+              <div class="rec-info">
+                <div class="rec-name">${esc(r.description)}</div>
+                <div class="rec-meta">Dia ${String(r.dayOfMonth || 1).padStart(2, '0')} · ${esc(pm.short)} · <span class="${isInc ? 'text-green' : 'text-red'}" style="font-weight:700">${isInc ? '+' : '-'} ${FinApp.formatBRL(r.amount)}</span></div>
+              </div>
+              <div class="rec-right">
+                <button type="button" class="btn btn-secondary btn-sm" data-rec-edit="${esc(r.id)}">Editar</button>
+              </div>
+            </div>
+          `;
+        }).join('')
+      : `<p class="small-note">Nenhuma conta fixa ou salário recorrente cadastrado ainda.</p>`;
+
+    openModal('Contas fixas e salário', `
+      <div class="form-stack">
+        <p class="small-note">Cadastre o que entra ou sai todo mês (Salário, Aluguel, Energia, Internet, Plano de celular, Serviços gerais). Depois é só tocar em <strong>Lançar</strong> no Resumo.</p>
+        <div class="recurring-summary-list">${listHtml}</div>
+        <button type="button" class="btn btn-primary btn-block" id="btn-new-recurring">＋ Nova conta fixa / salário</button>
+      </div>
+    `);
+
+    document.getElementById('btn-new-recurring').addEventListener('click', () => openRecurringFormModal(null));
+    els.modalBody.querySelectorAll('[data-rec-edit]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const rule = state.recurring.find((x) => x.id === btn.dataset.recEdit);
+        if (rule) openRecurringFormModal(rule);
+      });
+    });
+  }
+
+  function openRecurringFormModal(existing) {
+    const isEdit = Boolean(existing);
+    let type = isEdit ? existing.type : 'expense';
+    const buildCatOpts = (t, sel) => state.categories
+      .filter((c) => c.type === t)
+      .map((c) => `<option value="${esc(c.id)}" ${c.id === sel ? 'selected' : ''}>${esc(c.icon || '')} ${esc(c.name)}</option>`)
+      .join('');
+
+    openModal(isEdit ? 'Editar fixa' : 'Nova fixa / salário', `
+      <form class="form-stack" id="rec-form">
+        <div class="type-toggle">
+          <button type="button" class="type-btn expense ${type === 'expense' ? 'active' : ''}" data-rec-type="expense">↙ Saída fixa</button>
+          <button type="button" class="type-btn income ${type === 'income' ? 'active' : ''}" data-rec-type="income">↗ Entrada (Salário)</button>
+        </div>
+
+        <div class="field">
+          <label for="rec-desc">Descrição</label>
+          <input id="rec-desc" required placeholder="Ex: Salário, Internet, Plano de celular, Serviços gerais..." value="${isEdit ? esc(existing.description) : ''}" />
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <label for="rec-amount">Valor (R$)</label>
+            <input id="rec-amount" inputmode="decimal" required placeholder="0,00" value="${isEdit ? String(existing.amount).replace('.', ',') : ''}" />
+          </div>
+          <div class="field">
+            <label for="rec-day">Dia do mês</label>
+            <input id="rec-day" type="number" min="1" max="31" required value="${isEdit ? (existing.dayOfMonth || 5) : 10}" />
+          </div>
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <label for="rec-cat">Categoria</label>
+            <select id="rec-cat">${buildCatOpts(type, isEdit ? existing.categoryId : null)}</select>
+          </div>
+          <div class="field">
+            <label for="rec-pay">Forma de pagto.</label>
+            <select id="rec-pay">
+              ${FinApp.PAYMENT_METHODS.map((pm) => `<option value="${esc(pm.id)}" ${isEdit && existing.paymentMethod === pm.id ? 'selected' : ''}>${esc(pm.icon)} ${esc(pm.label)}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="rec-acc">Conta / Banco / Cartão</label>
+          <select id="rec-acc">
+            ${state.accounts.map((a) => `<option value="${esc(a.id)}" ${isEdit && existing.accountId === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}
+          </select>
+        </div>
+
+        <div class="modal-actions">
+          ${isEdit ? `<button type="button" class="btn btn-danger" id="btn-del-rec">Excluir</button>` : ''}
+          <button type="submit" class="btn btn-primary" style="flex:1">Salvar fixa</button>
+        </div>
+      </form>
+    `);
+
+    const form = document.getElementById('rec-form');
+    const catSel = document.getElementById('rec-cat');
+    form.querySelectorAll('[data-rec-type]').forEach((b) => {
+      b.addEventListener('click', () => {
+        type = b.dataset.recType;
+        form.querySelectorAll('[data-rec-type]').forEach((x) => x.classList.toggle('active', x.dataset.recType === type));
+        catSel.innerHTML = buildCatOpts(type, type === 'income' ? 'cat-salario' : null);
+      });
+    });
+
+    if (isEdit) {
+      document.getElementById('btn-del-rec').addEventListener('click', async () => {
+        if (!confirm(`Excluir "${existing.description}" das contas fixas?`)) return;
+        await FinApp.db.remove('recurring', existing.id);
+        await reloadData();
+        render();
+        openRecurringManagerModal();
+        showToast('Conta fixa removida.');
+      });
+    }
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const amount = FinApp.parseMoneyInput(document.getElementById('rec-amount').value);
+      if (!Number.isFinite(amount) || amount <= 0) {
+        showToast('Informe um valor válido.');
+        return;
+      }
+      const day = Math.max(1, Math.min(31, parseInt(document.getElementById('rec-day').value, 10) || 1));
+      await FinApp.db.put('recurring', {
+        id: isEdit ? existing.id : FinApp.uid('rec'),
+        type,
+        description: document.getElementById('rec-desc').value.trim(),
+        amount,
+        dayOfMonth: day,
+        categoryId: catSel.value,
+        paymentMethod: document.getElementById('rec-pay').value,
+        accountId: document.getElementById('rec-acc').value,
+        active: true,
+        isDemo: isEdit ? Boolean(existing.isDemo) : false
+      });
+      await reloadData();
+      render();
+      openRecurringManagerModal();
+      showToast('Conta fixa salva!');
+    });
+  }
+
+  async function launchRecurringForMonth(rulesToLaunch, monthKey) {
+    const existingIds = new Set(
+      state.transactions
+        .filter((t) => t.date && t.date.startsWith(monthKey) && t.recurringId)
+        .map((t) => t.recurringId)
+    );
+    const [y, m] = monthKey.split('-').map(Number);
+    const lastDay = new Date(y, m, 0).getDate();
+    const toInsert = [];
+
+    for (const r of rulesToLaunch) {
+      if (existingIds.has(r.id)) continue;
+      const day = Math.min(r.dayOfMonth || 1, lastDay);
+      toInsert.push({
+        id: FinApp.uid('tx'),
+        type: r.type,
+        amount: Number(r.amount) || 0,
+        description: r.description,
+        categoryId: r.categoryId,
+        accountId: r.accountId,
+        paymentMethod: r.paymentMethod || (r.type === 'income' ? 'transfer' : 'pix'),
+        recurringId: r.id,
+        date: `${monthKey}-${String(day).padStart(2, '0')}`,
+        paid: r.type === 'income' ? true : false,
+        notes: 'Lançado pelas contas fixas',
+        isDemo: false,
+        createdAt: Date.now()
+      });
+    }
+
+    if (!toInsert.length) {
+      showToast('Todas já estão lançadas neste mês.');
+      return;
+    }
+    await FinApp.db.putMany('transactions', toInsert);
+    await reloadData();
+    render();
+    showToast(`${toInsert.length} ${toInsert.length === 1 ? 'conta lançada' : 'contas lançadas'} em ${FinApp.formatMonthShortYear(monthKey)}!`);
+  }
+
+  /* ======================================================================
+     Modal: Category (Create / Edit + Clickable Emoji Picker)
+     ====================================================================== */
+  function openCategoryModal(existing, presetType) {
+    const isEdit = Boolean(existing);
+    let selectedColor = isEdit ? existing.color : '#047857';
+    let selectedIcon = isEdit ? (existing.icon || FinApp.suggestCategoryIcon(existing.name, '📌')) : '🏷️';
+    const type = isEdit ? existing.type : (presetType || 'expense');
+
+    const html = `
+      <form class="form-stack" id="cat-form">
+        <div class="field-row">
+          <div class="field">
+            <label for="cat-icon">Emoji</label>
+            <input id="cat-icon" maxlength="4" value="${esc(selectedIcon)}" />
+          </div>
+          <div class="field">
+            <label for="cat-type">Tipo</label>
+            <select id="cat-type">
+              <option value="expense" ${type === 'expense' ? 'selected' : ''}>Saída</option>
+              <option value="income" ${type === 'income' ? 'selected' : ''}>Entrada</option>
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <label for="cat-name">Nome da categoria</label>
+          <input id="cat-name" required placeholder="Ex: Academia, Perfume, Pet, Viagem..." value="${isEdit ? esc(existing.name) : ''}" />
+        </div>
+        <div class="field">
+          <label>Escolha um emoji rápido</label>
+          <div class="emoji-picker" id="cat-emoji-picker">
+            ${FinApp.CATEGORY_EMOJI_PICKER.map((em) => `
+              <button type="button" class="emoji-opt ${em === selectedIcon ? 'selected' : ''}" data-emoji="${em}">${em}</button>
+            `).join('')}
+          </div>
+        </div>
+        <div class="field">
+          <label>Cor</label>
+          <div class="color-swatches">
+            ${FinApp.SWATCH_COLORS.map((col) => `
+              <button type="button" class="swatch ${col === selectedColor ? 'selected' : ''}" data-color="${col}" style="background:${col}" aria-label="${col}"></button>
+            `).join('')}
+          </div>
+        </div>
+        <div class="modal-actions">
+          ${isEdit ? `<button type="button" class="btn btn-danger" id="btn-del-cat">Excluir</button>` : ''}
+          <button type="submit" class="btn btn-primary" style="flex:1">Salvar categoria</button>
+        </div>
+      </form>
+    `;
+
+    openModal(isEdit ? 'Editar categoria' : 'Nova categoria', html);
+
+    const form = document.getElementById('cat-form');
+    const iconInp = document.getElementById('cat-icon');
+    const nameInp = document.getElementById('cat-name');
+
+    function syncEmojiHighlight(val) {
+      form.querySelectorAll('[data-emoji]').forEach((b) => {
+        b.classList.toggle('selected', b.dataset.emoji === val);
+      });
+    }
+
+    form.querySelectorAll('[data-emoji]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        selectedIcon = btn.dataset.emoji;
+        iconInp.value = selectedIcon;
+        syncEmojiHighlight(selectedIcon);
+      });
+    });
+
+    nameInp.addEventListener('input', () => {
+      if (!isEdit) {
+        const auto = FinApp.suggestCategoryIcon(nameInp.value, '');
+        if (auto) {
+          selectedIcon = auto;
+          iconInp.value = auto;
+          syncEmojiHighlight(auto);
+        }
+      }
+    });
+
+    form.querySelectorAll('[data-color]').forEach((sw) => {
+      sw.addEventListener('click', () => {
+        selectedColor = sw.dataset.color;
+        form.querySelectorAll('[data-color]').forEach((s) => s.classList.toggle('selected', s.dataset.color === selectedColor));
+      });
+    });
+
+    if (isEdit) {
+      document.getElementById('btn-del-cat').addEventListener('click', async () => {
+        if (!confirm(`Excluir a categoria "${existing.name}"?`)) return;
+        await FinApp.db.remove('categories', existing.id);
+        await reloadData();
+        closeModal();
+        render();
+        showToast('Categoria excluída.');
+      });
+    }
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const name = nameInp.value.trim();
+      if (!name) return;
+      const finalIcon = iconInp.value.trim() || FinApp.suggestCategoryIcon(name, '📌');
+      await FinApp.db.put('categories', {
+        id: isEdit ? existing.id : FinApp.uid('cat'),
+        name,
+        type: document.getElementById('cat-type').value,
+        icon: finalIcon,
+        color: selectedColor
+      });
+      await reloadData();
+      closeModal();
+      render();
+      showToast('Categoria salva!');
+    });
+  }
+
+  /* ======================================================================
+     Modal: Card Config (Limit, Closing Day, Due Day)
+     ====================================================================== */
+  function openCardConfigModal(acc) {
+    openModal(`Configurar ${acc.name}`, `
+      <form class="form-stack" id="card-cfg-form">
+        <div class="field">
+          <label for="cc-limit">Limite total do cartão (R$)</label>
+          <input id="cc-limit" inputmode="decimal" placeholder="Ex: 3000,00" value="${acc.limit ? String(acc.limit).replace('.', ',') : ''}" />
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="cc-close">Dia de fechamento</label>
+            <input id="cc-close" type="number" min="1" max="31" placeholder="Ex: 10" value="${acc.closingDay || ''}" />
+          </div>
+          <div class="field">
+            <label for="cc-due">Dia de vencimento</label>
+            <input id="cc-due" type="number" min="1" max="31" placeholder="Ex: 17" value="${acc.dueDay || ''}" />
+          </div>
+        </div>
+        <button type="submit" class="btn btn-primary btn-block">Salvar configuração</button>
+      </form>
+    `);
+
+    document.getElementById('card-cfg-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const lim = FinApp.parseMoneyInput(document.getElementById('cc-limit').value);
+      const closingDay = parseInt(document.getElementById('cc-close').value, 10) || null;
+      const dueDay = parseInt(document.getElementById('cc-due').value, 10) || null;
+      await FinApp.db.put('accounts', {
+        ...acc,
+        limit: Number.isFinite(lim) && lim > 0 ? lim : 0,
+        closingDay: closingDay ? Math.max(1, Math.min(31, closingDay)) : null,
+        dueDay: dueDay ? Math.max(1, Math.min(31, dueDay)) : null
+      });
+      await reloadData();
+      closeModal();
+      render();
+      showToast('Cartão atualizado!');
+    });
+  }
+
+  /* ======================================================================
+     Modal: Custom Investments / Goals (Create, Edit, Delete, Deposit/Withdraw)
+     ====================================================================== */
+  function openInvestmentFormModal(existing) {
+    const isEdit = Boolean(existing);
+    let selectedKind = isEdit ? (existing.kind || 'outro') : 'viagem';
+    let selectedIcon = isEdit ? (FinApp.UI_ICONS[existing.icon] ? existing.icon : 'target') : 'plane';
+    let selectedColor = isEdit ? (existing.color || '#1F5648') : '#1A4B5C';
+
+    openModal(isEdit ? 'Editar objetivo' : 'Novo investimento ou meta', `
+      <form class="form-stack" id="inv-form">
+        <div class="field">
+          <label for="inv-kind">Tipo</label>
+          <select id="inv-kind">
+            ${FinApp.INVESTMENT_KINDS.map((k) => `<option value="${esc(k.id)}" ${k.id === selectedKind ? 'selected' : ''}>${esc(k.label)}</option>`).join('')}
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="inv-name">Nome</label>
+          <input id="inv-name" required placeholder="Ex: Viagem, Notebook, Reserva..." value="${isEdit ? esc(existing.name) : ''}" />
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <label for="inv-current">Valor atual (R$)</label>
+            <input id="inv-current" inputmode="decimal" placeholder="0,00" value="${isEdit && existing.currentAmount ? String(existing.currentAmount).replace('.', ',') : ''}" />
+          </div>
+          <div class="field">
+            <label for="inv-target">Meta (R$ opcional)</label>
+            <input id="inv-target" inputmode="decimal" placeholder="Ex: 5000,00" value="${isEdit && existing.targetAmount ? String(existing.targetAmount).replace('.', ',') : ''}" />
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="inv-notes">Observação (opcional)</label>
+          <input id="inv-notes" placeholder="Ex: Para Dezembro, CDB liquidez diária..." value="${isEdit ? esc(existing.notes || '') : ''}" />
+        </div>
+
+        <div class="field">
+          <label>Cor</label>
+          <div class="color-swatches">
+            ${FinApp.SWATCH_COLORS.map((col) => `
+              <button type="button" class="swatch ${col === selectedColor ? 'selected' : ''}" data-color="${col}" style="background:${col}" aria-label="${col}"></button>
+            `).join('')}
+          </div>
+        </div>
+
+        <div class="modal-actions">
+          ${isEdit ? `<button type="button" class="btn btn-danger" id="btn-del-inv">Remover</button>` : ''}
+          <button type="submit" class="btn btn-primary" style="flex:1">${isEdit ? 'Salvar alterações' : 'Criar objetivo'}</button>
+        </div>
+      </form>
+    `);
+
+    const form = document.getElementById('inv-form');
+    const kindSel = document.getElementById('inv-kind');
+
+    kindSel.addEventListener('change', () => {
+      selectedKind = kindSel.value;
+      const preset = FinApp.INVESTMENT_KINDS.find((k) => k.id === selectedKind);
+      if (preset) {
+        selectedIcon = preset.icon;
+        if (!isEdit) {
+          selectedColor = preset.color;
+          form.querySelectorAll('[data-color]').forEach((s) => s.classList.toggle('selected', s.dataset.color === selectedColor));
+        }
+      }
+    });
+
+    form.querySelectorAll('[data-color]').forEach((sw) => {
+      sw.addEventListener('click', () => {
+        selectedColor = sw.dataset.color;
+        form.querySelectorAll('[data-color]').forEach((s) => s.classList.toggle('selected', s.dataset.color === selectedColor));
+      });
+    });
+
+    if (isEdit) {
+      document.getElementById('btn-del-inv').addEventListener('click', async () => {
+        if (!confirm(`Remover "${existing.name}" da aba de Metas e Investimentos?`)) return;
+        const next = (state.investments || []).filter((x) => x.id !== existing.id);
+        await FinApp.db.putSetting('investments-config', next);
+        await reloadData();
+        closeModal();
+        render();
+        showToast('Objetivo removido.');
+      });
+    }
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const name = document.getElementById('inv-name').value.trim();
+      if (!name) return;
+      const curRaw = FinApp.parseMoneyInput(document.getElementById('inv-current').value);
+      const tgtRaw = FinApp.parseMoneyInput(document.getElementById('inv-target').value);
+      const record = {
+        id: isEdit ? existing.id : FinApp.uid('inv'),
+        name,
+        kind: selectedKind,
+        icon: selectedIcon || 'target',
+        color: selectedColor,
+        currentAmount: Number.isFinite(curRaw) && curRaw >= 0 ? curRaw : 0,
+        targetAmount: Number.isFinite(tgtRaw) && tgtRaw > 0 ? tgtRaw : 0,
+        notes: document.getElementById('inv-notes').value.trim()
+      };
+      const list = [...(state.investments || [])];
+      if (isEdit) {
+        const idx = list.findIndex((x) => x.id === existing.id);
+        if (idx >= 0) list[idx] = record;
+      } else {
+        list.push(record);
+      }
+      await FinApp.db.putSetting('investments-config', list);
+      await reloadData();
+      closeModal();
+      render();
+      showToast(isEdit ? 'Objetivo atualizado!' : 'Novo objetivo criado!');
+    });
+  }
+
+  function openInvestmentMoveModal(inv, kind) {
+    const isDeposit = kind === 'deposit';
+    openModal(isDeposit ? `Guardar em ${inv.name}` : `Resgatar de ${inv.name}`, `
+      <form class="form-stack" id="inv-move-form">
+        <div class="field-row">
+          <div class="field">
+            <label for="im-amount">Valor (R$)</label>
+            <input id="im-amount" inputmode="decimal" required placeholder="0,00" />
+          </div>
+          <div class="field">
+            <label for="im-date">Data</label>
+            <input id="im-date" type="date" required value="${FinApp.todayISO()}" />
+          </div>
+        </div>
+        <div class="field">
+          <label for="im-acc">Conta</label>
+          <select id="im-acc">
+            ${state.accounts.map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}
+          </select>
+        </div>
+        <label class="checkbox-row">
+          <input id="im-sync-tx" type="checkbox" checked />
+          <span>${isDeposit ? 'Descontar do meu saldo do mês (lançar saída)' : 'Somar no meu saldo do mês (lançar entrada)'}</span>
+        </label>
+        <button type="submit" class="btn btn-primary btn-block">${isDeposit ? 'Confirmar depósito' : 'Confirmar resgate'}</button>
+      </form>
+    `);
+
+    document.getElementById('inv-move-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const amount = FinApp.parseMoneyInput(document.getElementById('im-amount').value);
+      if (!Number.isFinite(amount) || amount <= 0) {
+        showToast('Informe um valor válido.');
+        return;
+      }
+      const nextList = (state.investments || []).map((x) => {
+        if (x.id !== inv.id) return x;
+        const nextAmt = isDeposit
+          ? Math.round(((Number(x.currentAmount) || 0) + amount) * 100) / 100
+          : Math.max(0, Math.round(((Number(x.currentAmount) || 0) - amount) * 100) / 100);
+        return { ...x, currentAmount: nextAmt };
+      });
+      await FinApp.db.putSetting('investments-config', nextList);
+
+      if (document.getElementById('im-sync-tx').checked) {
+        const date = document.getElementById('im-date').value || FinApp.todayISO();
+        await FinApp.db.put('transactions', {
+          id: FinApp.uid('tx'),
+          type: isDeposit ? 'expense' : 'income',
+          amount,
+          date,
+          description: `${isDeposit ? 'Depósito' : 'Resgate'}: ${inv.name}`,
+          categoryId: isDeposit ? 'cat-reserva' : 'cat-resgate',
+          accountId: document.getElementById('im-acc').value,
+          paymentMethod: 'pix',
+          paid: true,
+          notes: '',
+          isDemo: false,
+          createdAt: Date.now()
+        });
+      }
+
+      await reloadData();
+      closeModal();
+      render();
+      showToast(isDeposit ? `Guardado em ${inv.name}!` : `Resgate registrado de ${inv.name}!`);
+    });
+  }
+
+  /* ======================================================================
+     Modal: Monthly Budgets by Category
+     ====================================================================== */
+  function openBudgetsModal() {
+    const expCats = state.categories.filter((c) => c.type === 'expense' && c.id !== 'cat-reserva');
+    const limits = state.budgets || {};
+
+    openModal('Orçamento mensal por categoria', `
+      <form class="form-stack" id="budgets-form">
+        <p class="small-note">Defina um teto mensal para as categorias que quiser acompanhar (deixe em branco para não limitar).</p>
+        ${expCats.map((c) => `
+          <div class="field-row" style="align-items:center">
+            <label for="b-${esc(c.id)}" style="font-size:0.84rem;font-weight:600;color:var(--text);display:inline-flex;align-items:center;gap:6px">${FinApp.renderCategoryIcon(c, 15)} ${esc(c.name)}</label>
+            <input id="b-${esc(c.id)}" data-budget-cat="${esc(c.id)}" inputmode="decimal" placeholder="Sem limite" value="${limits[c.id] ? String(limits[c.id]).replace('.', ',') : ''}" />
+          </div>
+        `).join('')}
+        <button type="submit" class="btn btn-primary btn-block">Salvar orçamentos</button>
+      </form>
+    `);
+
+    document.getElementById('budgets-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const next = {};
+      els.modalBody.querySelectorAll('[data-budget-cat]').forEach((inp) => {
+        const val = FinApp.parseMoneyInput(inp.value);
+        if (Number.isFinite(val) && val > 0) {
+          next[inp.dataset.budgetCat] = val;
+        }
+      });
+      await FinApp.db.putSetting('budgets-config', next);
+      await reloadData();
+      closeModal();
+      render();
+      showToast('Orçamentos salvos!');
+    });
+  }
+
+  /* ======================================================================
+     Modal: Account / Bank
+     ====================================================================== */
+  function openAccountModal() {
+    let selectedColor = '#7C3AED';
+    const html = `
+      <form class="form-stack" id="acc-form">
+        <div class="field">
+          <label for="acc-name">Nome da conta ou cartão</label>
+          <input id="acc-name" required placeholder="Ex: Inter, Caixa, C6..." />
+        </div>
+        <div class="field">
+          <label for="acc-kind">Tipo</label>
+          <select id="acc-kind">
+            <option value="checking">Conta corrente / Salário</option>
+            <option value="credit">Cartão de crédito</option>
+            <option value="loan">Empréstimo</option>
+            <option value="savings">Poupança / Reserva</option>
+            <option value="cash">Dinheiro</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Cor</label>
+          <div class="color-swatches">
+            ${FinApp.SWATCH_COLORS.map((col) => `
+              <button type="button" class="swatch ${col === selectedColor ? 'selected' : ''}" data-color="${col}" style="background:${col}" aria-label="${col}"></button>
+            `).join('')}
+          </div>
+        </div>
+        <button type="submit" class="btn btn-primary btn-block">Adicionar conta</button>
+      </form>
+    `;
+    openModal('Nova conta / cartão', html);
+
+    const form = document.getElementById('acc-form');
+    form.querySelectorAll('[data-color]').forEach((sw) => {
+      sw.addEventListener('click', () => {
+        selectedColor = sw.dataset.color;
+        form.querySelectorAll('[data-color]').forEach((s) => s.classList.toggle('selected', s.dataset.color === selectedColor));
+      });
+    });
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const name = document.getElementById('acc-name').value.trim();
+      if (!name) return;
+      const kind = document.getElementById('acc-kind').value;
+      await FinApp.db.put('accounts', {
+        id: FinApp.uid('acc'),
+        name,
+        kind,
+        role: FinApp.ACCOUNT_ROLE_LABELS[kind] || '',
+        color: selectedColor,
+        initial: name.slice(0, 2).toUpperCase()
+      });
+      await reloadData();
+      closeModal();
+      render();
+      showToast('Conta adicionada!');
+    });
+  }
+
+  /* ======================================================================
+     Backup Export / Import
+     ====================================================================== */
+  async function handleExport() {
+    try {
+      const payload = await FinApp.db.exportBackup();
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `financas-azul-backup-${FinApp.todayISO()}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast('Backup exportado!');
+    } catch (_) {
+      showToast('Não foi possível exportar o backup.');
+    }
+  }
+
+  async function handleImportFile(file) {
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      if (!confirm('Importar este backup vai substituir os dados atuais. Deseja continuar?')) return;
+      await FinApp.db.importBackup(parsed);
+      await reloadData();
+      render();
+      showToast('Backup restaurado com sucesso!');
+    } catch (_) {
+      showToast('Arquivo inválido. Use um backup JSON do Finanças Azul.');
+    } finally {
+      els.importInput.value = '';
+    }
+  }
+
+  /* ======================================================================
+     Global Event Wiring
+     ====================================================================== */
+  const OFFLINE_PREF_KEY = 'financas_azul_offline_mode_v1';
+  let authMode = 'login';
+
+  function showAuthScreen(mode) {
+    authMode = mode || 'login';
+    const screen = document.getElementById('auth-screen');
+    if (!screen) return;
+    screen.hidden = false;
+    updateAuthUI();
+  }
+
+  function hideAuthScreen() {
+    const screen = document.getElementById('auth-screen');
+    if (screen) screen.hidden = true;
+  }
+
+  function updateAuthUI() {
+    document.querySelectorAll('.auth-tab').forEach((t) => {
+      t.classList.toggle('active', t.dataset.authMode === authMode);
+    });
+    const passField = document.getElementById('auth-password-field');
+    const passInp = document.getElementById('auth-password');
+    const submitBtn = document.getElementById('auth-submit-btn');
+    const forgotBtn = document.getElementById('auth-forgot-btn');
+    const errEl = document.getElementById('auth-error');
+    const okEl = document.getElementById('auth-success');
+    if (errEl) errEl.hidden = true;
+    if (okEl) okEl.hidden = true;
+
+    if (authMode === 'login') {
+      if (passField) passField.hidden = false;
+      if (passInp) { passInp.required = true; passInp.autocomplete = 'current-password'; }
+      if (submitBtn) submitBtn.textContent = 'Entrar';
+      if (forgotBtn) forgotBtn.hidden = false;
+    } else if (authMode === 'signup') {
+      if (passField) passField.hidden = false;
+      if (passInp) { passInp.required = true; passInp.autocomplete = 'new-password'; }
+      if (submitBtn) submitBtn.textContent = 'Criar minha conta';
+      if (forgotBtn) forgotBtn.hidden = true;
+    } else {
+      if (passField) passField.hidden = true;
+      if (passInp) passInp.required = false;
+      if (submitBtn) submitBtn.textContent = 'Enviar link de recuperação';
+      if (forgotBtn) forgotBtn.hidden = true;
+    }
+  }
+
+  function showAuthMsg(type, msg) {
+    const errEl = document.getElementById('auth-error');
+    const okEl = document.getElementById('auth-success');
+    if (type === 'error') {
+      if (okEl) okEl.hidden = true;
+      if (errEl) { errEl.textContent = msg; errEl.hidden = false; }
+    } else {
+      if (errEl) errEl.hidden = true;
+      if (okEl) { okEl.textContent = msg; okEl.hidden = false; }
+    }
+  }
+
+  async function enterCloudSession(session) {
+    state.user = session.user;
+    state.offlineMode = false;
+    try { localStorage.removeItem(OFFLINE_PREF_KEY); } catch (_) {}
+
+    const prevUid = FinApp.cloud.getLastUserId();
+    const localSnap = await FinApp.db.snapshotLocal();
+    const isSameUser = prevUid === session.user.id;
+    const cameFromLocalOnly = !prevUid && localSnap.transactions.length > 0;
+
+    FinApp.db.setCloudSync(true, () => {
+      showToast('Sem conexão: alteração salva só neste aparelho por enquanto.');
+    });
+
+    try {
+      const cloudData = await FinApp.cloud.fetchAllRecords();
+      const cloudHasTx = cloudData.transactions.length > 0;
+
+      if (cameFromLocalOnly && !cloudHasTx) {
+        // Keep the user's real local data visible and offer 1-tap migration to Supabase!
+        state.pendingLocalMigration = localSnap;
+        FinApp.cloud.setLastUserId(session.user.id);
+      } else if (!cloudHasTx && !cloudData.categories.length && !cloudData.accounts.length) {
+        // Brand new user — seed defaults straight into their cloud account
+        await FinApp.db.replaceLocalAll({
+          transactions: [],
+          categories: FinApp.DEFAULT_CATEGORIES,
+          accounts: FinApp.DEFAULT_ACCOUNTS,
+          recurring: [],
+          settings: []
+        });
+        await Promise.all([
+          FinApp.cloud.upsertRecords('categories', FinApp.DEFAULT_CATEGORIES),
+          FinApp.cloud.upsertRecords('accounts', FinApp.DEFAULT_ACCOUNTS)
+        ]);
+        state.pendingLocalMigration = null;
+        FinApp.cloud.setLastUserId(session.user.id);
+      } else {
+        // If cloud has data, ensure we don't leak another user's cached local data
+        if (!isSameUser && prevUid) {
+          await FinApp.db.clearAllLocal();
+        }
+        await FinApp.db.replaceLocalAll(cloudData);
+        if (!cloudData.categories.length) {
+          await FinApp.db.putMany('categories', FinApp.DEFAULT_CATEGORIES);
+        }
+        if (!cloudData.accounts.length) {
+          await FinApp.db.putMany('accounts', FinApp.DEFAULT_ACCOUNTS);
+        }
+        state.pendingLocalMigration = null;
+        FinApp.cloud.setLastUserId(session.user.id);
+      }
+    } catch (err) {
+      showToast((err && err.message) || 'Modo offline: usando dados salvos neste aparelho.');
+    }
+
+    hideAuthScreen();
+    await reloadData();
+    render();
+  }
+
+  function bindAuthEvents() {
+    const form = document.getElementById('auth-form');
+    if (!form) return;
+
+    document.querySelectorAll('.auth-tab').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        authMode = tab.dataset.authMode;
+        updateAuthUI();
+      });
+    });
+
+    document.getElementById('auth-forgot-btn').addEventListener('click', () => {
+      authMode = 'reset';
+      updateAuthUI();
+    });
+
+    document.getElementById('auth-offline-btn').addEventListener('click', async () => {
+      state.user = null;
+      state.offlineMode = true;
+      FinApp.db.setCloudSync(false);
+      try { localStorage.setItem(OFFLINE_PREF_KEY, '1'); } catch (_) {}
+      hideAuthScreen();
+      await reloadData();
+      render();
+      showToast('Usando apenas neste aparelho.');
+    });
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const email = document.getElementById('auth-email').value.trim();
+      const password = document.getElementById('auth-password').value;
+      const submitBtn = document.getElementById('auth-submit-btn');
+      const prevTxt = submitBtn.textContent;
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Aguarde...';
+
+      try {
+        if (authMode === 'login') {
+          const session = await FinApp.cloud.signIn(email, password);
+          await enterCloudSession(session);
+          showToast('Bem-vindo(a)!');
+        } else if (authMode === 'signup') {
+          const result = await FinApp.cloud.signUp(email, password);
+          if (result.needsConfirmation) {
+            showAuthMsg('success', 'Conta criada! Verifique seu e-mail para confirmar o cadastro e depois clique em Entrar.');
+          } else {
+            await enterCloudSession(result.session);
+            showToast('Conta criada e conectada!');
+          }
+        } else {
+          await FinApp.cloud.resetPassword(email);
+          showAuthMsg('success', 'Se este e-mail tiver cadastro, enviamos um link para redefinir sua senha.');
+        }
+      } catch (err) {
+        showAuthMsg('error', (err && err.message) || 'Erro ao autenticar.');
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = prevTxt;
+      }
+    });
+  }
+
+  function bindGlobalEvents() {
+    els.navItems.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.tab = btn.dataset.target;
+        render();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+    });
+
+    document.getElementById('btn-prev-month').addEventListener('click', () => {
+      state.currentMonth = FinApp.shiftMonth(state.currentMonth, -1);
+      render();
+    });
+    document.getElementById('btn-next-month').addEventListener('click', () => {
+      state.currentMonth = FinApp.shiftMonth(state.currentMonth, 1);
+      render();
+    });
+    document.getElementById('btn-current-month').addEventListener('click', () => {
+      state.currentMonth = FinApp.currentMonthKey();
+      render();
+      showToast('Voltou para o mês atual.');
+    });
+
+    document.getElementById('btn-new-tx').addEventListener('click', () => openTxModal(null, 'expense'));
+    document.getElementById('modal-close').addEventListener('click', closeModal);
+    els.modalBackdrop.addEventListener('click', (e) => {
+      if (e.target === els.modalBackdrop) closeModal();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !els.modalBackdrop.hidden) closeModal();
+    });
+
+    els.importInput.addEventListener('change', (e) => handleImportFile(e.target.files[0]));
+
+    // Delegated clicks inside main content
+    els.main.addEventListener('click', async (e) => {
+      const target = e.target.closest('[data-action]');
+      if (!target) return;
+      const action = target.dataset.action;
+
+      if (action === 'new-tx') {
+        openTxModal(null, target.dataset.type || 'expense');
+      } else if (action === 'new-tx-cat') {
+        openTxModal(null, target.dataset.type || 'income', null, null, target.dataset.cat || null);
+      } else if (action === 'new-tx-account') {
+        openTxModal(null, target.dataset.type || 'expense', target.dataset.id, target.dataset.payment || null);
+      } else if (action === 'toggle-paid') {
+        const tx = state.transactions.find((t) => t.id === target.dataset.id);
+        if (tx) {
+          const nextPaid = !tx.paid;
+          await FinApp.db.put('transactions', { ...tx, paid: nextPaid });
+          await reloadData();
+          render();
+          showToast(nextPaid ? (tx.type === 'income' ? 'Marcado como recebido!' : 'Marcado como pago!') : 'Marcado como pendente.');
+        }
+      } else if (action === 'edit-tx') {
+        const tx = state.transactions.find((t) => t.id === target.dataset.id);
+        if (tx) openTxModal(tx);
+      } else if (action === 'delete-tx-inline') {
+        const tx = state.transactions.find((t) => t.id === target.dataset.id);
+        if (tx) {
+          const isInst = tx.installmentTotal > 1 && tx.installmentGroupId;
+          const desc = tx.description || 'este lançamento';
+          if (isInst) {
+            const sibs = state.transactions.filter((t) => t.installmentGroupId === tx.installmentGroupId);
+            if (confirm(`Excluir TODAS as ${sibs.length} parcelas de "${desc}"?\n\n(Clique em OK para excluir todas, ou Cancelar para apagar só esta parcela.)`)) {
+              for (const s of sibs) await FinApp.db.remove('transactions', s.id);
+              showToast('Todas as parcelas foram excluídas.');
+            } else if (confirm(`Excluir SOMENTE esta parcela (${tx.installmentNumber}/${tx.installmentTotal})?`)) {
+              await FinApp.db.remove('transactions', tx.id);
+              showToast('Parcela excluída.');
+            } else {
+              return;
+            }
+          } else {
+            if (!confirm(`Excluir "${desc}" (${FinApp.formatBRL(tx.amount)})?`)) return;
+            await FinApp.db.remove('transactions', tx.id);
+            showToast('Lançamento excluído.');
+          }
+          await reloadData();
+          render();
+        }
+      } else if (action === 'manage-recurring') {
+        openRecurringManagerModal();
+      } else if (action === 'launch-recurring-one') {
+        const rule = state.recurring.find((r) => r.id === target.dataset.id);
+        if (rule) await launchRecurringForMonth([rule], state.currentMonth);
+      } else if (action === 'launch-recurring-all') {
+        const rules = state.recurring.filter((r) => r.active !== false);
+        await launchRecurringForMonth(rules, state.currentMonth);
+      } else if (action === 'select-card-month') {
+        state.selectedCardMonths[target.dataset.id] = target.dataset.month;
+        render();
+      } else if (action === 'config-card') {
+        const acc = state.accounts.find((a) => a.id === target.dataset.id);
+        if (acc) openCardConfigModal(acc);
+      } else if (action === 'toggle-collapse-acc') {
+        const acc = state.accounts.find((a) => a.id === target.dataset.id);
+        if (acc) {
+          const nextCollapsed = !acc.collapsed;
+          await FinApp.db.put('accounts', { ...acc, collapsed: nextCollapsed });
+          await reloadData();
+          render();
+          showToast(nextCollapsed ? `${acc.name} recolhido.` : `${acc.name} expandido.`);
+        }
+      } else if (action === 'delete-account') {
+        const acc = state.accounts.find((a) => a.id === target.dataset.id);
+        if (acc) {
+          const usedCount = state.transactions.filter((t) => t.accountId === acc.id).length;
+          const msg = usedCount > 0
+            ? `Remover "${acc.name}" da lista?\n\nAtenção: existem ${usedCount} lançamentos vinculados a esta conta (eles continuarão salvos no Extrato).`
+            : `Remover "${acc.name}" da lista de contas e cartões?`;
+          if (!confirm(msg)) return;
+          await FinApp.db.remove('accounts', acc.id);
+          await reloadData();
+          render();
+          showToast(`${acc.name} removido.`);
+        }
+      } else if (action === 'new-inv') {
+        openInvestmentFormModal(null);
+      } else if (action === 'edit-inv') {
+        const inv = (state.investments || []).find((i) => i.id === target.dataset.id);
+        if (inv) openInvestmentFormModal(inv);
+      } else if (action === 'inv-deposit') {
+        const inv = (state.investments || []).find((i) => i.id === target.dataset.id);
+        if (inv) openInvestmentMoveModal(inv, 'deposit');
+      } else if (action === 'inv-withdraw') {
+        const inv = (state.investments || []).find((i) => i.id === target.dataset.id);
+        if (inv) openInvestmentMoveModal(inv, 'withdraw');
+      } else if (action === 'config-budgets') {
+        openBudgetsModal();
+      } else if (action === 'go-tab') {
+        state.tab = target.dataset.tab;
+        render();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } else if (action === 'filter-type') {
+        state.filters.type = target.dataset.value;
+        render();
+      } else if (action === 'view-account-tx') {
+        state.filters.accountId = target.dataset.id;
+        state.filters.type = 'all';
+        state.tab = 'lancamentos';
+        render();
+      } else if (action === 'open-month') {
+        state.currentMonth = target.dataset.month;
+        state.tab = 'resumo';
+        render();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } else if (action === 'new-account') {
+        openAccountModal();
+      } else if (action === 'new-category') {
+        openCategoryModal(null, target.dataset.type || 'expense');
+      } else if (action === 'edit-category') {
+        const cat = state.categories.find((c) => c.id === target.dataset.id);
+        if (cat) openCategoryModal(cat);
+      } else if (action === 'load-demo' || action === 'reload-demo') {
+        if (action === 'reload-demo') {
+          const oldDemos = state.transactions.filter((t) => t.isDemo);
+          for (const d of oldDemos) await FinApp.db.remove('transactions', d.id);
+          const oldRecs = state.recurring.filter((r) => r.isDemo);
+          for (const r of oldRecs) await FinApp.db.remove('recurring', r.id);
+        }
+        const demo = FinApp.buildDemoTransactions();
+        const demoRec = FinApp.buildDemoRecurring();
+        await Promise.all([
+          FinApp.db.putMany('transactions', demo),
+          FinApp.db.putMany('recurring', demoRec),
+          FinApp.db.putSetting('budgets-config', FinApp.buildDemoBudgets()),
+          FinApp.db.putSetting('reserve-config', FinApp.buildDemoReserveConfig()),
+          FinApp.db.putSetting('investments-config', FinApp.buildDemoInvestments())
+        ]);
+        await reloadData();
+        render();
+        showToast('Exemplo atualizado com metas, orçamentos e todos os cartões!');
+      } else if (action === 'clear-demo') {
+        const demos = state.transactions.filter((t) => t.isDemo);
+        for (const d of demos) await FinApp.db.remove('transactions', d.id);
+        const demoRecs = state.recurring.filter((r) => r.isDemo);
+        for (const r of demoRecs) await FinApp.db.remove('recurring', r.id);
+        await reloadData();
+        render();
+        showToast('Dados de exemplo removidos.');
+      } else if (action === 'migrate-local-to-cloud') {
+        if (!state.pendingLocalMigration || !state.user) return;
+        try {
+          showToast('Enviando seus dados para a nuvem...');
+          await FinApp.db.pushSnapshotToCloud(state.pendingLocalMigration);
+          state.pendingLocalMigration = null;
+          render();
+          showToast('Todos os seus dados já estão salvos na nuvem!');
+        } catch (err) {
+          showToast((err && err.message) || 'Erro ao enviar dados.');
+        }
+      } else if (action === 'dismiss-migration') {
+        state.pendingLocalMigration = null;
+        render();
+      } else if (action === 'sync-now') {
+        if (!state.user) return;
+        try {
+          const cloudData = await FinApp.cloud.fetchAllRecords();
+          await FinApp.db.replaceLocalAll(cloudData);
+          await reloadData();
+          render();
+          showToast('Dados sincronizados com a nuvem!');
+        } catch (err) {
+          showToast((err && err.message) || 'Erro ao sincronizar.');
+        }
+      } else if (action === 'open-login') {
+        showAuthScreen('login');
+      } else if (action === 'logout') {
+        if (!confirm('Sair da sua conta neste aparelho?')) return;
+        await FinApp.cloud.signOut();
+        FinApp.db.setCloudSync(false);
+        state.user = null;
+        state.pendingLocalMigration = null;
+        FinApp.cloud.setLastUserId('');
+        await FinApp.db.clearAllLocal();
+        await FinApp.db.init();
+        await reloadData();
+        render();
+        showAuthScreen('login');
+        showToast('Você saiu da conta.');
+      } else if (action === 'export-backup') {
+        await handleExport();
+      } else if (action === 'import-backup') {
+        els.importInput.click();
+      } else if (action === 'reset-all') {
+        if (!confirm('Apagar TODOS os lançamentos salvos? (Faça um backup antes se precisar.)')) return;
+        await FinApp.db.clear('transactions');
+        await reloadData();
+        render();
+        showToast('Todos os lançamentos foram apagados.');
+      }
+    });
+
+    // PWA Install Prompt
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      if (els.installBtn) els.installBtn.hidden = false;
+    });
+    if (els.installBtn) {
+      els.installBtn.addEventListener('click', async () => {
+        if (!deferredInstallPrompt) return;
+        deferredInstallPrompt.prompt();
+        await deferredInstallPrompt.userChoice;
+        deferredInstallPrompt = null;
+        els.installBtn.hidden = true;
+      });
+    }
+  }
+
+  function registerSW() {
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.protocol === 'http:')) {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
+  }
+
+  async function boot() {
+    cacheElements();
+    await FinApp.db.init();
+    bindAuthEvents();
+    bindGlobalEvents();
+    registerSW();
+
+    const session = FinApp.cloud ? await FinApp.cloud.ensureValidSession() : null;
+    let offlinePref = false;
+    try { offlinePref = localStorage.getItem(OFFLINE_PREF_KEY) === '1'; } catch (_) {}
+
+    if (session) {
+      await enterCloudSession(session);
+    } else if (offlinePref) {
+      state.offlineMode = true;
+      await reloadData();
+      render();
+    } else {
+      await reloadData();
+      render();
+      showAuthScreen('login');
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', boot);
+})();

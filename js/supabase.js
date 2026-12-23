@@ -1,0 +1,270 @@
+(function () {
+  const FinApp = (window.FinApp = window.FinApp || {});
+
+  const SUPABASE_URL = 'https://jiqtxmlkfaqsnjfevmzm.supabase.co';
+  const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_I4mzLK_uaPBFptk0zQJsAA_tOLDEHpL';
+  const SESSION_KEY = 'financas_azul_auth_session_v1';
+  const LAST_USER_KEY = 'financas_azul_last_uid_v1';
+  const TABLE = 'user_records';
+
+  let currentSession = null;
+
+  function translateError(msg) {
+    const m = String(msg || '').toLowerCase();
+    if (m.includes('invalid login credentials')) return 'E-mail ou senha incorretos.';
+    if (m.includes('email not confirmed')) return 'Confirme seu e-mail pelo link que enviamos antes de entrar.';
+    if (m.includes('user already registered') || m.includes('already been registered')) return 'Este e-mail já está cadastrado. Toque em Entrar.';
+    if (m.includes('password should be at least')) return 'A senha precisa ter pelo menos 6 caracteres.';
+    if (m.includes('unable to validate email') || m.includes('invalid format')) return 'Digite um e-mail válido.';
+    if (m.includes('rate limit') || m.includes('too many requests')) return 'Muitas tentativas seguidas. Aguarde alguns instantes e tente de novo.';
+    if (m.includes('failed to fetch') || m.includes('networkerror')) return 'Sem conexão com a internet no momento.';
+    if (m.includes('relation') && m.includes('user_records')) return 'Tabela user_records ainda não encontrada no Supabase.';
+    return msg || 'Não foi possível concluir a operação.';
+  }
+
+  function loadStoredSession() {
+    try {
+      const raw = localStorage.getItem(SESSION_KEY);
+      if (raw) {
+        currentSession = JSON.parse(raw);
+        return currentSession;
+      }
+    } catch (_) {}
+    currentSession = null;
+    return null;
+  }
+
+  function saveSession(session) {
+    currentSession = session;
+    try {
+      if (session) {
+        localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+      } else {
+        localStorage.removeItem(SESSION_KEY);
+      }
+    } catch (_) {}
+  }
+
+  function getLastUserId() {
+    try { return localStorage.getItem(LAST_USER_KEY) || ''; } catch (_) { return ''; }
+  }
+
+  function setLastUserId(uid) {
+    try {
+      if (uid) localStorage.setItem(LAST_USER_KEY, uid);
+      else localStorage.removeItem(LAST_USER_KEY);
+    } catch (_) {}
+  }
+
+  function normalizeSession(payload) {
+    if (!payload || !payload.access_token || !payload.user) return null;
+    const nowSec = Math.floor(Date.now() / 1000);
+    const expiresAt = payload.expires_at || (nowSec + (Number(payload.expires_in) || 3600));
+    return {
+      access_token: payload.access_token,
+      refresh_token: payload.refresh_token,
+      expires_at: expiresAt,
+      user: {
+        id: payload.user.id,
+        email: payload.user.email
+      }
+    };
+  }
+
+  async function authRequest(path, body, token) {
+    const headers = {
+      apikey: SUPABASE_PUBLISHABLE_KEY,
+      'Content-Type': 'application/json'
+    };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const res = await fetch(`${SUPABASE_URL}/auth/v1${path}`, {
+      method: 'POST',
+      headers,
+      body: body ? JSON.stringify(body) : undefined
+    });
+    const text = await res.text();
+    let json = {};
+    try { json = text ? JSON.parse(text) : {}; } catch (_) {}
+    if (!res.ok) {
+      const errMsg = json.error_description || json.msg || json.message || json.error || `Erro ${res.status}`;
+      throw new Error(translateError(errMsg));
+    }
+    return json;
+  }
+
+  async function refreshSession() {
+    if (!currentSession || !currentSession.refresh_token) return null;
+    try {
+      const json = await authRequest('/token?grant_type=refresh_token', {
+        refresh_token: currentSession.refresh_token
+      });
+      const next = normalizeSession(json);
+      if (next) {
+        saveSession(next);
+        return next;
+      }
+    } catch (_) {
+      saveSession(null);
+    }
+    return null;
+  }
+
+  async function ensureValidSession() {
+    if (!currentSession) loadStoredSession();
+    if (!currentSession) return null;
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (currentSession.expires_at && currentSession.expires_at - nowSec < 60) {
+      return await refreshSession();
+    }
+    return currentSession;
+  }
+
+  async function signIn(email, password) {
+    const json = await authRequest('/token?grant_type=password', {
+      email: String(email || '').trim().toLowerCase(),
+      password: String(password || '')
+    });
+    const session = normalizeSession(json);
+    if (!session) throw new Error('Não foi possível iniciar a sessão.');
+    saveSession(session);
+    return session;
+  }
+
+  async function signUp(email, password) {
+    const json = await authRequest('/signup', {
+      email: String(email || '').trim().toLowerCase(),
+      password: String(password || '')
+    });
+    const session = normalizeSession(json);
+    if (session) {
+      saveSession(session);
+      return { session, needsConfirmation: false };
+    }
+    return { session: null, needsConfirmation: true };
+  }
+
+  async function resetPassword(email) {
+    const redirectTo = window.location.origin + window.location.pathname;
+    await authRequest('/recover', {
+      email: String(email || '').trim().toLowerCase(),
+      gotrue_meta_security: {},
+      redirect_to: redirectTo
+    });
+  }
+
+  async function signOut() {
+    const session = currentSession || loadStoredSession();
+    if (session && session.access_token) {
+      try {
+        await authRequest('/logout', {}, session.access_token);
+      } catch (_) {}
+    }
+    saveSession(null);
+  }
+
+  async function restRequest(path, options) {
+    const session = await ensureValidSession();
+    if (!session) throw new Error('Sessão expirada. Entre novamente.');
+    const headers = {
+      apikey: SUPABASE_PUBLISHABLE_KEY,
+      Authorization: `Bearer ${session.access_token}`,
+      ...(options.headers || {})
+    };
+    const res = await fetch(`${SUPABASE_URL}/rest/v1${path}`, {
+      ...options,
+      headers
+    });
+    if (res.status === 204) return null;
+    const text = await res.text();
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch (_) {}
+    if (!res.ok) {
+      const msg = (data && (data.message || data.error_description || data.hint)) || `Erro ${res.status}`;
+      throw new Error(translateError(msg));
+    }
+    return data;
+  }
+
+  async function fetchAllRecords() {
+    const rows = await restRequest(`/${TABLE}?select=store,id,data`, {
+      method: 'GET'
+    });
+    const grouped = {
+      transactions: [],
+      categories: [],
+      accounts: [],
+      recurring: [],
+      settings: []
+    };
+    if (Array.isArray(rows)) {
+      for (const row of rows) {
+        if (grouped[row.store] && row.data && typeof row.data === 'object') {
+          grouped[row.store].push(row.data);
+        }
+      }
+    }
+    return grouped;
+  }
+
+  async function upsertRecords(store, items) {
+    if (!Array.isArray(items) || !items.length) return;
+    const session = await ensureValidSession();
+    if (!session) return;
+    const uid = session.user.id;
+    const rows = items.map((item) => ({
+      user_id: uid,
+      store,
+      id: String(item.id),
+      data: item
+    }));
+    // Batch upserts in chunks of 100
+    for (let i = 0; i < rows.length; i += 100) {
+      const chunk = rows.slice(i, i + 100);
+      await restRequest(`/${TABLE}?on_conflict=user_id,store,id`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Prefer: 'resolution=merge-duplicates,return=minimal'
+        },
+        body: JSON.stringify(chunk)
+      });
+    }
+  }
+
+  async function deleteRecord(store, id) {
+    const session = await ensureValidSession();
+    if (!session) return;
+    const encStore = encodeURIComponent(store);
+    const encId = encodeURIComponent(String(id));
+    await restRequest(`/${TABLE}?store=eq.${encStore}&id=eq.${encId}`, {
+      method: 'DELETE'
+    });
+  }
+
+  async function clearStore(store) {
+    const session = await ensureValidSession();
+    if (!session) return;
+    const encStore = encodeURIComponent(store);
+    await restRequest(`/${TABLE}?store=eq.${encStore}`, {
+      method: 'DELETE'
+    });
+  }
+
+  FinApp.cloud = {
+    isConfigured: true,
+    url: SUPABASE_URL,
+    loadStoredSession,
+    ensureValidSession,
+    getSession: () => currentSession,
+    getLastUserId,
+    setLastUserId,
+    signIn,
+    signUp,
+    resetPassword,
+    signOut,
+    fetchAllRecords,
+    upsertRecords,
+    deleteRecord,
+    clearStore
+  };
+})();
