@@ -2287,7 +2287,7 @@
     }
   }
 
-  const APP_VERSION = '31';
+  const APP_VERSION = '32';
   const SEEN_VERSION_KEY = 'jr_finance_seen_version';
   let splashStartedAt = 0;
   let splashTimer = null;
@@ -2835,6 +2835,38 @@
     } catch (_) {}
   }
 
+  function setupAutoPushSubscription() {
+    if (!state.user || !FinApp.push || !FinApp.push.isSupported() || !FinApp.push.isConfigured()) return;
+
+    const trySubscribe = async () => {
+      try {
+        await FinApp.push.subscribe();
+        state.pushSubscribed = true;
+      } catch (_) {}
+    };
+
+    // If user already granted permission previously, silently ensure subscription is saved
+    if (Notification.permission === 'granted') {
+      trySubscribe();
+      return;
+    }
+
+    // If not asked yet, trigger the native browser prompt once on first user tap
+    // (Safari/iOS strictly requires a user gesture before showing the permission prompt)
+    if (Notification.permission === 'default') {
+      let asked = false;
+      try { asked = localStorage.getItem('jr_finance_push_prompted_v1') === '1'; } catch (_) {}
+      if (asked) return;
+
+      const onFirstTap = () => {
+        document.removeEventListener('click', onFirstTap, true);
+        try { localStorage.setItem('jr_finance_push_prompted_v1', '1'); } catch (_) {}
+        trySubscribe();
+      };
+      document.addEventListener('click', onFirstTap, true);
+    }
+  }
+
   async function boot() {
     // Request persistent storage so mobile browsers never wipe saved login/data
     if (navigator.storage && navigator.storage.persist) {
@@ -2864,12 +2896,7 @@
 
     if (session) {
       await enterCloudSession(session);
-      if (FinApp.push && FinApp.push.getCurrentSubscription) {
-        FinApp.push.getCurrentSubscription().then((sub) => {
-          state.pushSubscribed = Boolean(sub);
-          if (state.tab === 'ajustes') render();
-        }).catch(() => {});
-      }
+      setupAutoPushSubscription();
       updateWelcomeSplashName();
       finishWelcomeSplash(4600);
     } else if (offlinePref) {

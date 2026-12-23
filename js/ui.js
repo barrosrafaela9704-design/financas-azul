@@ -1485,19 +1485,6 @@
           `}
         </div>
 
-        ${user ? `
-        <div class="card card-compact">
-          <div class="card-header" style="margin-bottom:6px">
-            <h2 class="card-title">Notificações no celular</h2>
-            <span class="cat-count-pill">${state.pushSubscribed ? 'Ativas' : 'Desativadas'}</span>
-          </div>
-          <p class="small-note" style="margin-bottom:8px">Receba avisos de novidades e atualizações mesmo com o app fechado. No iPhone, adicione primeiro à Tela de Início.</p>
-          <button type="button" class="btn ${state.pushSubscribed ? 'btn-secondary' : 'btn-primary'} btn-sm btn-block" data-action="toggle-push">
-            ${state.pushSubscribed ? 'Desativar notificações neste aparelho' : 'Ativar notificações neste aparelho'}
-          </button>
-        </div>
-        ` : ''}
-
         ${isAdmin ? `
         <div class="card card-compact">
           <button type="button" class="cat-accordion-toggle" data-action="toggle-section" data-section="pushAdmin" aria-expanded="${!(sec.pushAdmin !== false)}">
