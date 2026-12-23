@@ -22,9 +22,17 @@
     <!-- Top Header -->
     <header class="app-header">
       <div class="header-inner header-centered">
+        <button class="header-action-btn header-ai-float" id="btn-open-ai" data-action="open-ai" title="Consultoria de IA" aria-label="Abrir Assistente de IA">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m12 3 1.9 5.3L19.2 10l-5.3 1.8L12 17l-1.9-5.2L4.8 10l5.3-1.7Z"/>
+            <path d="M19 3v3"/>
+            <path d="M20.5 4.5h-3"/>
+          </svg>
+          <span>IA</span>
+        </button>
+
         <div class="brand-banner-wrap">
-          <img src="./icons/logo-light.png" alt="JR Finance" class="brand-hero-logo brand-hero-logo-light" />
-          <img src="./icons/logo-banner.png" alt="JR Finance" class="brand-hero-logo brand-hero-logo-dark" />
+          <img src="./icons/logo-light.png" alt="JR Finance" class="brand-hero-logo" />
           <div class="header-gold-rule" aria-hidden="true"></div>
           <h1 class="sr-only" id="header-title">JR Finance</h1>
           <p class="app-subtitle banner-subtitle" id="header-subtitle">Resumo do mês</p>
@@ -54,6 +62,15 @@
         </button>
       </div>
     </header>
+
+    <!-- App Update Notification Banner -->
+    <div class="update-banner" id="update-banner" hidden role="status" aria-live="polite">
+      <div class="update-banner-text">
+        <strong id="update-banner-title">Nova atualização disponível</strong>
+        <span id="update-banner-sub">Toque para carregar as novidades do JR Finance.</span>
+      </div>
+      <button type="button" class="update-banner-btn" id="update-banner-btn">Atualizar</button>
+    </div>
 
     <!-- Main Scrollable Content -->
     <main class="app-main" id="app-main" tabindex="-1">
@@ -221,6 +238,16 @@
     </div>
   </div>
 
+  <!-- Welcome Splash Screen (shown briefly on app open) -->
+  <div class="welcome-splash" id="welcome-splash" hidden aria-label="Boas-vindas">
+    <div class="welcome-splash-inner">
+      <img src="./icons/logo-light.png" alt="JR Finance" class="welcome-splash-logo" />
+      <div class="welcome-splash-rule" aria-hidden="true"></div>
+      <p class="welcome-splash-greeting" id="welcome-splash-greeting">Bem-vinda</p>
+      <p class="welcome-splash-sub">Sua gestão financeira pessoal</p>
+    </div>
+  </div>
+
   <!-- Printable PDF report container (only visible during window.print()) -->
   <div id="print-report-root" aria-hidden="true"></div>
 
@@ -230,6 +257,7 @@
   <script src="./js/db.js" defer></script>
   <script src="./js/importer.js" defer></script>
   <script src="./js/report.js" defer></script>
+  <script src="./js/assistant.js" defer></script>
   <script src="./js/ui.js" defer></script>
   <script src="./js/app.js" defer></script>
 </body>

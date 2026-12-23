@@ -28,36 +28,37 @@
   --amber: #D97706;
   --amber-soft: #FFFBEB;
 
-  /* Tab-specific signature colors */
+  /* Tab-specific signature colors — harmonized Blue, Emerald Green & Antique Gold
+     (All rich enough for crisp white logo & white header text!) */
   --tab-resumo: #0B2A4A;
-  --tab-resumo-2: #164270;
+  --tab-resumo-2: #143D69;
   --tab-resumo-soft: #EDF2F8;
   --tab-resumo-ink: #0B2A4A;
 
-  --tab-lancamentos: #0C5B45;
-  --tab-lancamentos-2: #157A5E;
+  --tab-lancamentos: #0D4F3E;
+  --tab-lancamentos-2: #166B55;
   --tab-lancamentos-soft: #EAF4F0;
-  --tab-lancamentos-ink: #0C5B45;
+  --tab-lancamentos-ink: #0D4F3E;
 
-  --tab-contas: #3AAE9B;
-  --tab-contas-2: #2E9685;
-  --tab-contas-soft: #EBF7F5;
-  --tab-contas-ink: #1D7567;
+  --tab-contas: #12505A;
+  --tab-contas-2: #1D6E7A;
+  --tab-contas-soft: #EBF5F6;
+  --tab-contas-ink: #12505A;
 
-  --tab-metas: #C99700;
-  --tab-metas-2: #A87D00;
-  --tab-metas-soft: #FBF5E3;
-  --tab-metas-ink: #8A6700;
+  --tab-metas: #7E5F14;
+  --tab-metas-2: #A37C1E;
+  --tab-metas-soft: #F9F4E8;
+  --tab-metas-ink: #7E5F14;
 
-  --tab-historico: #8FD3B5;
-  --tab-historico-2: #74C1A0;
-  --tab-historico-soft: #EDF7F2;
-  --tab-historico-ink: #277355;
+  --tab-historico: #1B4358;
+  --tab-historico-2: #295E78;
+  --tab-historico-soft: #EDF3F7;
+  --tab-historico-ink: #1B4358;
 
-  --tab-ajustes: #EFE7D8;
-  --tab-ajustes-2: #E2D6BF;
-  --tab-ajustes-soft: #F8F4EC;
-  --tab-ajustes-ink: #6E5D42;
+  --tab-ajustes: #1F2F42;
+  --tab-ajustes-2: #30465E;
+  --tab-ajustes-soft: #EEF2F6;
+  --tab-ajustes-ink: #1F2F42;
 
   /* Active accent (switches dynamically with body[data-tab]) */
   --accent: var(--tab-resumo);
@@ -78,7 +79,7 @@
   --safe-top: env(safe-area-inset-top, 0px);
 }
 
-/* Dynamic tab themes — each tab has its own signature color */
+/* Dynamic tab themes — every tab pairs white+gold logo with harmonious dark tone */
 body[data-tab="resumo"] {
   --accent: var(--tab-resumo);
   --accent-2: var(--tab-resumo-2);
@@ -98,28 +99,28 @@ body[data-tab="contas"] {
   --accent-2: var(--tab-contas-2);
   --accent-soft: var(--tab-contas-soft);
   --accent-ink: var(--tab-contas-ink);
-  --accent-on: #0B2A4A;
+  --accent-on: #FFFFFF;
 }
 body[data-tab="metas"] {
   --accent: var(--tab-metas);
   --accent-2: var(--tab-metas-2);
   --accent-soft: var(--tab-metas-soft);
   --accent-ink: var(--tab-metas-ink);
-  --accent-on: #0B2A4A;
+  --accent-on: #FFFFFF;
 }
 body[data-tab="historico"] {
   --accent: var(--tab-historico);
   --accent-2: var(--tab-historico-2);
   --accent-soft: var(--tab-historico-soft);
   --accent-ink: var(--tab-historico-ink);
-  --accent-on: #0B2A4A;
+  --accent-on: #FFFFFF;
 }
 body[data-tab="ajustes"] {
   --accent: var(--tab-ajustes);
   --accent-2: var(--tab-ajustes-2);
   --accent-soft: var(--tab-ajustes-soft);
   --accent-ink: var(--tab-ajustes-ink);
-  --accent-on: #0B2A4A;
+  --accent-on: #FFFFFF;
 }
 
 *, *::before, *::after {
@@ -2360,7 +2361,7 @@ button {
 
 /* Signature Calm Deep Navy Hero Card (Resumo) */
 .hero-card.status-navy {
-  background: linear-gradient(135deg, #0B2A4A 0%, #164270 100%);
+  background: linear-gradient(135deg, #0B2A4A 0%, #143D69 100%);
 }
 
 /* High-Standard Extrato Summary Panel */
@@ -2542,64 +2543,23 @@ button {
   margin: 1px auto 3px;
 }
 
-.brand-hero-logo-dark {
-  display: none;
-  mix-blend-mode: multiply;
-  filter: none;
+.header-ai-float {
+  position: absolute;
+  left: 0;
+  top: 4px;
+  padding: 6px 10px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(226, 184, 87, 0.45);
+  color: #FFFFFF;
 }
-
-/* Light/medium headers (Contas, Metas, Meses, Ajustes): dark navy text + multiplied navy/gold logo */
-body[data-tab="contas"] .app-header,
-body[data-tab="metas"] .app-header,
-body[data-tab="historico"] .app-header,
-body[data-tab="ajustes"] .app-header {
-  color: #0B2A4A;
+.header-ai-float svg {
+  color: #E8C96F;
 }
-body[data-tab="contas"] .brand-hero-logo-light,
-body[data-tab="metas"] .brand-hero-logo-light,
-body[data-tab="historico"] .brand-hero-logo-light,
-body[data-tab="ajustes"] .brand-hero-logo-light {
-  display: none;
-}
-body[data-tab="contas"] .brand-hero-logo-dark,
-body[data-tab="metas"] .brand-hero-logo-dark,
-body[data-tab="historico"] .brand-hero-logo-dark,
-body[data-tab="ajustes"] .brand-hero-logo-dark {
-  display: block;
-}
-body[data-tab="contas"] .header-gold-rule,
-body[data-tab="metas"] .header-gold-rule,
-body[data-tab="historico"] .header-gold-rule,
-body[data-tab="ajustes"] .header-gold-rule {
-  background: linear-gradient(90deg, transparent 0%, rgba(11, 42, 74, 0.35) 50%, transparent 100%);
-}
-body[data-tab="contas"] .month-nav,
-body[data-tab="metas"] .month-nav,
-body[data-tab="historico"] .month-nav,
-body[data-tab="ajustes"] .month-nav {
-  background: rgba(11, 42, 74, 0.08);
-  border-color: rgba(11, 42, 74, 0.14);
-}
-body[data-tab="contas"] .month-arrow,
-body[data-tab="metas"] .month-arrow,
-body[data-tab="historico"] .month-arrow,
-body[data-tab="ajustes"] .month-arrow,
-body[data-tab="contas"] .month-label-btn,
-body[data-tab="metas"] .month-label-btn,
-body[data-tab="historico"] .month-label-btn,
-body[data-tab="ajustes"] .month-label-btn,
-body[data-tab="contas"] .header-action-btn,
-body[data-tab="metas"] .header-action-btn,
-body[data-tab="historico"] .header-action-btn,
-body[data-tab="ajustes"] .header-action-btn {
-  color: #0B2A4A;
-}
-body[data-tab="contas"] .header-action-btn,
-body[data-tab="metas"] .header-action-btn,
-body[data-tab="historico"] .header-action-btn,
-body[data-tab="ajustes"] .header-action-btn {
-  background: rgba(11, 42, 74, 0.08);
-  border-color: rgba(11, 42, 74, 0.18);
+.header-ai-float:hover {
+  background: rgba(255, 255, 255, 0.22);
 }
 
 .app-subtitle.banner-subtitle {
@@ -2742,6 +2702,8 @@ body.values-hidden .history-month-sub {
   .app-shell,
   .modal-backdrop,
   .auth-screen,
+  .welcome-splash,
+  .update-banner,
   .toast,
   .fab,
   .bottom-nav {
@@ -2920,3 +2882,348 @@ body.values-hidden .history-month-sub {
   .modal-backdrop { align-items: center; padding: 20px; }
   .modal-sheet { border-radius: 24px; max-height: 88dvh; }
 }
+
+/* ==========================================================================
+   Welcome Splash Screen (shown briefly on app open)
+   ========================================================================== */
+.welcome-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  background: radial-gradient(circle at 50% 38%, #143D69 0%, #0B2A4A 52%, #071A2F 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 28px;
+  cursor: pointer;
+  opacity: 1;
+  transition: opacity 0.42s ease;
+}
+.welcome-splash.fade-out {
+  opacity: 0;
+  pointer-events: none;
+}
+.welcome-splash-inner {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  animation: splashRise 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.welcome-splash-logo {
+  height: 112px;
+  width: auto;
+  max-width: 78vw;
+  object-fit: contain;
+  filter: drop-shadow(0 8px 28px rgba(0, 0, 0, 0.35));
+}
+.welcome-splash-rule {
+  width: 68px;
+  height: 1.5px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent 0%, #D9B455 50%, transparent 100%);
+  margin: 4px 0 6px;
+}
+.welcome-splash-greeting {
+  margin: 0;
+  font-size: 1.32rem;
+  font-weight: 800;
+  color: #FFFFFF;
+  letter-spacing: -0.02em;
+}
+.welcome-splash-sub {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(232, 201, 111, 0.88);
+}
+@keyframes splashRise {
+  from { opacity: 0; transform: translateY(14px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* ==========================================================================
+   Update Notification Banner (top of app)
+   ========================================================================== */
+.update-banner {
+  margin: 10px 14px 0;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #0B2A4A 0%, #143D69 100%);
+  border: 1px solid rgba(217, 180, 85, 0.5);
+  color: #FFFFFF;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  box-shadow: 0 8px 20px rgba(11, 42, 74, 0.18);
+}
+.update-banner-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.update-banner-text strong {
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: #F4DE9B;
+}
+.update-banner-text span {
+  font-size: 0.72rem;
+  color: rgba(255, 255, 255, 0.86);
+}
+.update-banner-btn {
+  flex-shrink: 0;
+  padding: 7px 12px;
+  border-radius: 10px;
+  background: #D4AF37;
+  color: #0B2A4A;
+  font-size: 0.76rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.update-banner-btn:active { transform: scale(0.96); }
+
+/* ==========================================================================
+   Swipe-left to Reveal Delete Button (Resumo & Extrato)
+   ========================================================================== */
+.tx-swipe-wrap {
+  position: relative;
+  overflow: hidden;
+  border-radius: 14px;
+  border-bottom: 1px solid var(--border);
+  touch-action: pan-y;
+}
+.tx-swipe-wrap:last-child {
+  border-bottom: none;
+}
+.tx-swipe-wrap > .tx-item {
+  position: relative;
+  z-index: 2;
+  background: var(--surface);
+  border-bottom: none;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+.tx-swipe-delete {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 74px;
+  z-index: 1;
+  background: linear-gradient(135deg, #DC2626 0%, #B91C1C 100%);
+  color: #FFFFFF;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+.tx-swipe-delete:active { background: #991B1B; }
+
+/* ==========================================================================
+   Compact Collapsible Ajustes & Account Card
+   ========================================================================== */
+.card.card-compact {
+  padding: 13px 14px;
+}
+.cat-accordion-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.cat-accordion-toggle {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 0;
+  text-align: left;
+}
+.cat-accordion-toggle .card-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+}
+.cat-count-pill {
+  font-size: 0.68rem;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.cat-chev {
+  color: var(--text-soft);
+  display: inline-flex;
+}
+.cat-grid.cat-grid-compact {
+  margin-top: 10px;
+  gap: 6px;
+}
+.cat-chip-edit.cat-chip-compact {
+  padding: 6px 9px;
+  font-size: 0.74rem;
+}
+
+.account-compact-card .cloud-status-pill.compact {
+  font-size: 0.68rem;
+  padding: 2px 8px;
+}
+.account-compact-email {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text);
+  margin-bottom: 8px;
+  word-break: break-all;
+}
+.account-compact-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.acc-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  background: var(--surface-soft);
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+}
+.acc-mini-btn.primary {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+.acc-mini-btn.danger {
+  background: var(--red-soft);
+  border-color: var(--red-border);
+  color: var(--red-dark);
+}
+
+/* ==========================================================================
+   AI Assistant Chat Modal
+   ========================================================================== */
+.ai-chat-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ai-disclaimer {
+  margin: 0;
+  font-size: 0.7rem;
+  color: var(--text-soft);
+  text-align: center;
+}
+.ai-chips {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+}
+.ai-chips::-webkit-scrollbar { display: none; }
+.ai-chip {
+  flex-shrink: 0;
+  padding: 6px 11px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  background: #F4EFE1;
+  border: 1px solid #E3D3A6;
+  color: #6B500F;
+  white-space: nowrap;
+}
+.ai-chip:active { transform: scale(0.96); }
+.ai-messages {
+  max-height: 44dvh;
+  min-height: 170px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 8px 2px;
+}
+.ai-msg {
+  display: flex;
+  gap: 7px;
+  align-items: flex-end;
+}
+.ai-msg.user {
+  justify-content: flex-end;
+}
+.ai-avatar {
+  width: 26px;
+  height: 26px;
+  border-radius: 9px;
+  background: linear-gradient(135deg, #0B2A4A 0%, #143D69 100%);
+  color: #E8C96F;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.ai-bubble {
+  max-width: 84%;
+  padding: 9px 12px;
+  border-radius: 14px;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  background: var(--surface-soft);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+.ai-msg.user .ai-bubble {
+  background: #0B2A4A;
+  color: #FFFFFF;
+  border-color: #0B2A4A;
+  border-bottom-right-radius: 4px;
+}
+.ai-msg.ai .ai-bubble {
+  border-bottom-left-radius: 4px;
+}
+.ai-input-bar {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+.ai-input-bar input {
+  flex: 1;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  font-size: 0.85rem;
+  background: var(--surface);
+  color: var(--text);
+  outline: none;
+}
+.ai-input-bar input:focus {
+  border-color: #0B2A4A;
+}
+.ai-send-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #0B2A4A 0%, #143D69 100%);
+  color: #E8C96F;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.ai-send-btn:active { transform: scale(0.94); }

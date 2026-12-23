@@ -14,31 +14,31 @@
     lancamentos: {
       title: 'Extrato',
       subtitle: 'Entradas e saídas detalhadas',
-      color: '#0C5B45',
+      color: '#0D4F3E',
       showMonthNav: true
     },
     contas: {
       title: 'Contas e Cartões',
       subtitle: 'Faturas, limites e empréstimo',
-      color: '#3AAE9B',
+      color: '#12505A',
       showMonthNav: true
     },
     metas: {
       title: 'Metas e Investimentos',
       subtitle: 'Reserva, objetivos e patrimônio',
-      color: '#C99700',
+      color: '#7E5F14',
       showMonthNav: true
     },
     historico: {
       title: 'Meses',
       subtitle: 'Evolução mensal',
-      color: '#8FD3B5',
+      color: '#1B4358',
       showMonthNav: false
     },
     ajustes: {
       title: 'Ajustes',
-      subtitle: 'Categorias e backup local',
-      color: '#EFE7D8',
+      subtitle: 'Categorias e conta',
+      color: '#1F2F42',
       showMonthNav: false
     }
   };

@@ -24,7 +24,8 @@
       categoryId: 'all',
       paymentMethod: 'all'
     },
-    selectedCardMonths: {}
+    selectedCardMonths: {},
+    collapsedSections: { expCats: true, incCats: true }
   };
 
   let deferredInstallPrompt = null;
@@ -1602,6 +1603,7 @@
         if (authMode === 'login') {
           const session = await FinApp.cloud.signIn(email, password);
           await enterCloudSession(session);
+          showWelcomeSplash();
           showToast('Bem-vindo(a)!');
         } else if (authMode === 'signup') {
           const fullName = (document.getElementById('auth-name').value || '').trim();
@@ -1618,6 +1620,7 @@
               state.userProfile = prof;
               render();
             }
+            showWelcomeSplash();
             showToast('Conta criada e conectada!');
           }
         } else {
@@ -1657,6 +1660,16 @@
     });
 
     document.getElementById('btn-new-tx').addEventListener('click', () => openTxModal(null, 'expense'));
+    const aiBtn = document.getElementById('btn-open-ai');
+    if (aiBtn) {
+      aiBtn.addEventListener('click', () => {
+        if (FinApp.assistant && FinApp.assistant.open) {
+          FinApp.assistant.open(state, { openModal });
+        } else {
+          showToast('Assistente indisponível. Atualize o app.');
+        }
+      });
+    }
     document.getElementById('modal-close').addEventListener('click', closeModal);
     els.modalBackdrop.addEventListener('click', (e) => {
       if (e.target === els.modalBackdrop) closeModal();
@@ -1885,6 +1898,19 @@
         render();
         showAuthScreen('login');
         showToast('Você saiu da conta.');
+      } else if (action === 'toggle-section') {
+        const sec = target.dataset.section;
+        if (sec) {
+          state.collapsedSections = state.collapsedSections || { expCats: true, incCats: true };
+          state.collapsedSections[sec] = !(state.collapsedSections[sec] !== false);
+          render();
+        }
+      } else if (action === 'open-ai') {
+        if (FinApp.assistant && FinApp.assistant.open) {
+          FinApp.assistant.open(state, { openModal });
+        } else {
+          showToast('Assistente indisponível. Atualize o app.');
+        }
       } else if (action === 'export-pdf') {
         if (FinApp.report && FinApp.report.exportPDF) {
           FinApp.report.exportPDF(state, { openModal, closeModal, showToast });
@@ -1921,8 +1947,183 @@
     }
   }
 
-  const APP_VERSION = '22';
+  const APP_VERSION = '23';
   const SEEN_VERSION_KEY = 'jr_finance_seen_version';
+
+  function showUpdateBanner(title, sub, btnText, onClick) {
+    const banner = document.getElementById('update-banner');
+    const titleEl = document.getElementById('update-banner-title');
+    const subEl = document.getElementById('update-banner-sub');
+    const btnEl = document.getElementById('update-banner-btn');
+    if (!banner || !titleEl || !subEl || !btnEl) {
+      showToast(title);
+      return;
+    }
+    titleEl.textContent = title;
+    subEl.textContent = sub;
+    btnEl.textContent = btnText;
+    banner.hidden = false;
+    btnEl.onclick = () => {
+      if (onClick) onClick(banner);
+      else banner.hidden = true;
+    };
+  }
+
+  function showWelcomeSplash() {
+    const splash = document.getElementById('welcome-splash');
+    const greetEl = document.getElementById('welcome-splash-greeting');
+    if (!splash) return;
+    const prof = state.userProfile || {};
+    const greeting = prof.greeting || 'Bem-vinda';
+    let name = (prof.name || '').trim();
+    if (!name && state.user && state.user.full_name) {
+      name = state.user.full_name.trim();
+    }
+    if (greetEl) {
+      greetEl.textContent = name ? `${greeting}, ${name}` : greeting;
+    }
+    splash.classList.remove('fade-out');
+    splash.hidden = false;
+
+    let dismissed = false;
+    const dismiss = () => {
+      if (dismissed) return;
+      dismissed = true;
+      splash.classList.add('fade-out');
+      setTimeout(() => { splash.hidden = true; }, 420);
+    };
+    splash.addEventListener('click', dismiss, { once: true });
+    setTimeout(dismiss, 1850);
+  }
+
+  function bindSwipeEvents() {
+    if (!els.main) return;
+    const MAX_SWIPE = 74;
+    const SNAP_AT = 34;
+    let activeWrap = null;
+    let activeItem = null;
+    let startX = 0;
+    let startY = 0;
+    let baseOffset = 0;
+    let currentOffset = 0;
+    let dragging = false;
+    let locked = null; // 'x' | 'y' | null
+    let suppressClick = false;
+
+    function closeAll(except) {
+      els.main.querySelectorAll('.tx-swipe-wrap.open').forEach((w) => {
+        if (w !== except) {
+          w.classList.remove('open');
+          const it = w.querySelector('.tx-item');
+          if (it) {
+            it.style.transition = '';
+            it.style.transform = '';
+          }
+        }
+      });
+    }
+
+    function onStart(clientX, clientY, target) {
+      const wrap = target.closest('.tx-swipe-wrap');
+      if (!wrap) {
+        closeAll(null);
+        return;
+      }
+      if (target.closest('.tx-swipe-delete') || target.closest('.paid-check')) return;
+      closeAll(wrap);
+      activeWrap = wrap;
+      activeItem = wrap.querySelector('.tx-item');
+      if (!activeItem) return;
+      startX = clientX;
+      startY = clientY;
+      baseOffset = wrap.classList.contains('open') ? -MAX_SWIPE : 0;
+      currentOffset = baseOffset;
+      dragging = true;
+      locked = null;
+      activeItem.style.transition = 'none';
+    }
+
+    function onMove(clientX, clientY, e) {
+      if (!dragging || !activeItem) return;
+      const dx = clientX - startX;
+      const dy = clientY - startY;
+      if (!locked) {
+        if (Math.abs(dy) > 9 && Math.abs(dy) > Math.abs(dx)) {
+          locked = 'y';
+          dragging = false;
+          activeItem.style.transition = '';
+          return;
+        }
+        if (Math.abs(dx) > 8) {
+          locked = 'x';
+        } else {
+          return;
+        }
+      }
+      if (locked === 'x') {
+        if (e && e.cancelable) e.preventDefault();
+        const next = Math.max(-MAX_SWIPE, Math.min(0, baseOffset + dx));
+        currentOffset = next;
+        activeItem.style.transform = `translateX(${next}px)`;
+      }
+    }
+
+    function onEnd() {
+      if (!dragging || !activeItem || !activeWrap) return;
+      dragging = false;
+      activeItem.style.transition = '';
+      if (locked === 'x') {
+        suppressClick = true;
+        setTimeout(() => { suppressClick = false; }, 120);
+        if (currentOffset <= -SNAP_AT) {
+          activeWrap.classList.add('open');
+          activeItem.style.transform = `translateX(-${MAX_SWIPE}px)`;
+        } else {
+          activeWrap.classList.remove('open');
+          activeItem.style.transform = '';
+        }
+      } else {
+        activeItem.style.transform = activeWrap.classList.contains('open') ? `translateX(-${MAX_SWIPE}px)` : '';
+      }
+      activeWrap = null;
+      activeItem = null;
+      locked = null;
+    }
+
+    els.main.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 1) onStart(e.touches[0].clientX, e.touches[0].clientY, e.target);
+    }, { passive: true });
+    els.main.addEventListener('touchmove', (e) => {
+      if (e.touches.length === 1) onMove(e.touches[0].clientX, e.touches[0].clientY, e);
+    }, { passive: false });
+    els.main.addEventListener('touchend', onEnd);
+    els.main.addEventListener('touchcancel', onEnd);
+
+    // Desktop mouse drag support
+    els.main.addEventListener('mousedown', (e) => {
+      if (e.button === 0) onStart(e.clientX, e.clientY, e.target);
+    });
+    window.addEventListener('mousemove', (e) => {
+      if (dragging) onMove(e.clientX, e.clientY, e);
+    });
+    window.addEventListener('mouseup', onEnd);
+
+    // Suppress accidental edit-modal open right after swiping
+    els.main.addEventListener('click', (e) => {
+      if (suppressClick) {
+        e.stopPropagation();
+        e.preventDefault();
+        suppressClick = false;
+        return;
+      }
+      const openWrap = e.target.closest('.tx-swipe-wrap.open');
+      if (openWrap && !e.target.closest('.tx-swipe-delete')) {
+        e.stopPropagation();
+        e.preventDefault();
+        closeAll(null);
+      }
+    }, true);
+  }
 
   function registerSW() {
     if (!('serviceWorker' in navigator) || (location.protocol !== 'https:' && location.protocol !== 'http:')) return;
@@ -1933,21 +2134,46 @@
       if (!hadController || reloading) return;
       reloading = true;
       try { localStorage.setItem('jr_finance_just_updated', '1'); } catch (_) {}
-      window.location.reload();
+      showUpdateBanner(
+        'Nova atualização pronta!',
+        'Toque em Atualizar para aplicar as novidades.',
+        'Atualizar',
+        () => window.location.reload()
+      );
     });
 
     navigator.serviceWorker.addEventListener('message', (event) => {
       if (event.data && event.data.type === 'SW_UPDATED' && hadController) {
-        showToast('App atualizado para a versão mais recente.');
+        showUpdateBanner(
+          `Nova atualização disponível (v${event.data.version || APP_VERSION})`,
+          'Toque em Atualizar para carregar a versão mais recente.',
+          'Atualizar',
+          () => window.location.reload()
+        );
       }
     });
 
     navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
-      // Check immediately, whenever user returns to app, and every 15 minutes
+      // Detect waiting or installing new version right away
+      reg.addEventListener('updatefound', () => {
+        const nw = reg.installing;
+        if (!nw) return;
+        nw.addEventListener('statechange', () => {
+          if (nw.state === 'installed' && navigator.serviceWorker.controller) {
+            showUpdateBanner(
+              'Nova atualização disponível!',
+              'Uma nova versão do JR Finance está pronta para uso.',
+              'Atualizar',
+              () => window.location.reload()
+            );
+          }
+        });
+      });
+
       const checkUpdate = () => reg.update().catch(() => {});
       checkUpdate();
       if (swUpdateTimer) clearInterval(swUpdateTimer);
-      swUpdateTimer = setInterval(checkUpdate, 15 * 60 * 1000);
+      swUpdateTimer = setInterval(checkUpdate, 10 * 60 * 1000);
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') {
           checkUpdate();
@@ -1965,7 +2191,12 @@
       const seen = localStorage.getItem(SEEN_VERSION_KEY);
       if (justUpdated || (seen && seen !== APP_VERSION)) {
         localStorage.removeItem('jr_finance_just_updated');
-        showToast('App atualizado para a versão mais recente.');
+        showUpdateBanner(
+          `JR Finance atualizado (v${APP_VERSION})!`,
+          'Você já está usando a versão mais recente do aplicativo.',
+          'OK',
+          (b) => { b.hidden = true; }
+        );
       }
       localStorage.setItem(SEEN_VERSION_KEY, APP_VERSION);
     } catch (_) {}
@@ -1987,6 +2218,7 @@
     await FinApp.db.init();
     bindAuthEvents();
     bindGlobalEvents();
+    bindSwipeEvents();
     registerSW();
 
     const session = FinApp.cloud ? await FinApp.cloud.ensureValidSession() : null;
@@ -1995,10 +2227,12 @@
 
     if (session) {
       await enterCloudSession(session);
+      showWelcomeSplash();
     } else if (offlinePref) {
       state.offlineMode = true;
       await reloadData();
       render();
+      showWelcomeSplash();
     } else {
       await reloadData();
       render();

@@ -348,7 +348,7 @@
     const kw = (CW - gap * 2) / 3;
     const kh = 38;
     const kpis = [
-      { label: 'SALDO NA CONTA AGORA', val: FinApp.formatBRL(d.totals.availableBalance), bg: '#0B2A4A', border: '#0B2A4A', lc: '#CBD5E1', vc: '#FFFFFF' },
+      { label: 'SALDO NA CONTA', val: FinApp.formatBRL(d.totals.availableBalance), bg: '#0B2A4A', border: '#0B2A4A', lc: '#CBD5E1', vc: '#FFFFFF' },
       { label: 'ENTRADAS', val: FinApp.formatBRL(d.totals.income), bg: '#F8FAFD', border: '#DCE4F0', lc: '#64748B', vc: '#047857' },
       { label: 'PAGO', val: FinApp.formatBRL(d.totals.paidExpense), bg: '#F8FAFD', border: '#DCE4F0', lc: '#64748B', vc: '#B91C1C' },
       { label: 'EM ABERTO', val: FinApp.formatBRL(d.totals.pendingExpense), bg: '#F8FAFD', border: '#DCE4F0', lc: '#64748B', vc: '#B45309' },
@@ -618,7 +618,7 @@
         <section class="pr-section">
           <h2>1. Resumo de ${esc(d.monthLabel)}</h2>
           <div class="pr-kpi-grid">
-            <div class="pr-kpi navy"><span>Saldo na conta agora</span><strong>${FinApp.formatBRL(d.totals.availableBalance)}</strong></div>
+            <div class="pr-kpi navy"><span>Saldo na conta</span><strong>${FinApp.formatBRL(d.totals.availableBalance)}</strong></div>
             <div class="pr-kpi"><span>Entradas</span><strong class="pr-green">${FinApp.formatBRL(d.totals.income)}</strong></div>
             <div class="pr-kpi"><span>Pago</span><strong class="pr-red">${FinApp.formatBRL(d.totals.paidExpense)}</strong></div>
             <div class="pr-kpi"><span>Em aberto</span><strong>${FinApp.formatBRL(d.totals.pendingExpense)}</strong></div>

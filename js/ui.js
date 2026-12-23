@@ -86,34 +86,46 @@
       : `<span class="tx-badge pending">${isIncome ? 'A receber' : 'Pendente'}</span>`;
 
     return `
-      <div class="tx-item">
+      <div class="tx-swipe-wrap" data-swipe-id="${esc(tx.id)}">
         <button
           type="button"
-          class="paid-check ${isPaid ? 'checked' : ''}"
-          data-action="toggle-paid"
+          class="tx-swipe-delete"
+          data-action="delete-tx-inline"
           data-id="${esc(tx.id)}"
-          aria-label="${isPaid ? 'Marcar como pendente' : 'Marcar como pago'}"
-          title="${isPaid ? (isIncome ? 'Recebido — clique para desfazer' : 'Pago — clique para desfazer') : (isIncome ? 'Marcar como recebido' : 'Marcar como pago')}"
-        >${CHECK_SVG}</button>
-        <button type="button" class="tx-main-btn" data-action="edit-tx" data-id="${esc(tx.id)}">
-          <span class="tx-icon" style="background:${isIncome ? '#EDF5F2' : '#F1F4F9'};color:${isIncome ? '#1F5648' : '#2B3354'}">
-            ${FinApp.renderCategoryIcon(cat, 18)}
-          </span>
-          <span class="tx-info">
-            <span class="tx-desc" style="display:block">${esc(tx.description || cat.name)}${instBadge}</span>
-            <span class="tx-meta">
-              <span>${esc(cat.name)}</span>
-              <span class="tx-badge pay">${esc(payLabel)}</span>
-              ${statusBadge}
-            </span>
-          </span>
-          <span class="tx-right">
-            <span class="tx-amount ${isIncome ? 'income' : 'expense'}" style="display:block">
-              ${isIncome ? '+' : '-'} ${FinApp.formatBRL(tx.amount)}
-            </span>
-            <span class="tx-date" style="display:block">${FinApp.formatDayMonth(tx.date)}</span>
-          </span>
+          aria-label="Apagar lançamento"
+        >
+          ${FinApp.UI_ICONS.trash}
+          <span>Apagar</span>
         </button>
+        <div class="tx-item">
+          <button
+            type="button"
+            class="paid-check ${isPaid ? 'checked' : ''}"
+            data-action="toggle-paid"
+            data-id="${esc(tx.id)}"
+            aria-label="${isPaid ? 'Marcar como pendente' : 'Marcar como pago'}"
+            title="${isPaid ? (isIncome ? 'Recebido — clique para desfazer' : 'Pago — clique para desfazer') : (isIncome ? 'Marcar como recebido' : 'Marcar como pago')}"
+          >${CHECK_SVG}</button>
+          <button type="button" class="tx-main-btn" data-action="edit-tx" data-id="${esc(tx.id)}">
+            <span class="tx-icon" style="background:${isIncome ? '#EAF4F0' : '#EEF2F7'};color:${isIncome ? '#0D4F3E' : '#0B2A4A'}">
+              ${FinApp.renderCategoryIcon(cat, 18)}
+            </span>
+            <span class="tx-info">
+              <span class="tx-desc" style="display:block">${esc(tx.description || cat.name)}${instBadge}</span>
+              <span class="tx-meta">
+                <span>${esc(cat.name)}</span>
+                <span class="tx-badge pay">${esc(payLabel)}</span>
+                ${statusBadge}
+              </span>
+            </span>
+            <span class="tx-right">
+              <span class="tx-amount ${isIncome ? 'income' : 'expense'}" style="display:block">
+                ${isIncome ? '+' : '-'} ${FinApp.formatBRL(tx.amount)}
+              </span>
+              <span class="tx-date" style="display:block">${FinApp.formatDayMonth(tx.date)}</span>
+            </span>
+          </button>
+        </div>
       </div>
     `;
   }
@@ -299,7 +311,7 @@
 
         <div class="hero-card status-navy">
           <div class="hero-top">
-            <span class="hero-label">Saldo na conta agora</span>
+            <span class="hero-label">Saldo na conta</span>
             <button
               type="button"
               class="eye-toggle-btn"
@@ -813,7 +825,7 @@
       <div class="tab-section">
         ${renderMigrationBanner(state)}
         ${renderDemoBanner(state)}
-        <div class="card" style="background:var(--tab-contas-soft);border-color:rgba(58,174,155,0.22)">
+        <div class="card" style="background:var(--tab-contas-soft);border-color:rgba(18,80,90,0.14)">
           <p class="small-note" style="color:var(--tab-contas-ink)">
             Toque em qualquer item para <strong>editar ou trocar o cartão</strong>, ou use o ícone de lixeira para <strong>apagar direto aqui</strong>.
           </p>
@@ -994,7 +1006,7 @@
             <div class="ring-wrap">
               <svg viewBox="0 0 ${rSize} ${rSize}" width="${rSize}" height="${rSize}">
                 <circle cx="${rSize / 2}" cy="${rSize / 2}" r="${rRad}" fill="none" stroke="#E2E8F0" stroke-width="${rStroke}" />
-                <circle cx="${rSize / 2}" cy="${rSize / 2}" r="${rRad}" fill="none" stroke="#C99700" stroke-width="${rStroke}" stroke-linecap="round" stroke-dasharray="${rDash} ${rCirc}" />
+                <circle cx="${rSize / 2}" cy="${rSize / 2}" r="${rRad}" fill="none" stroke="#9A7519" stroke-width="${rStroke}" stroke-linecap="round" stroke-dasharray="${rDash} ${rCirc}" />
               </svg>
               <span class="ring-pct">${totalPct}%</span>
             </div>
@@ -1174,7 +1186,12 @@
   function renderAjustes(state) {
     const expCats = state.categories.filter((c) => c.type === 'expense');
     const incCats = state.categories.filter((c) => c.type === 'income');
-    const storageInfo = FinApp.db.isFallback() ? 'localStorage (modo simples)' : 'IndexedDB (local no aparelho)';
+    const sec = state.collapsedSections || { expCats: true, incCats: true };
+    const expCollapsed = sec.expCats !== false;
+    const incCollapsed = sec.incCats !== false;
+
+    const CHEV_DOWN = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>';
+    const CHEV_UP = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"/></svg>';
 
     const user = state.user;
     const isAdmin = Boolean(
@@ -1184,111 +1201,58 @@
 
     return `
       <div class="tab-section">
-        <div class="card">
-          <div class="card-header">
-            <h2 class="card-title">Conta e sincronização</h2>
-          </div>
-          ${user ? `
-            <div class="account-cloud-box">
-              <span class="cloud-status-pill"><span class="cloud-status-dot"></span>Conectado à nuvem (Supabase)</span>
-              <strong style="font-size:0.88rem">${esc(user.email)}</strong>
-              <span class="small-note">Seus dados sincronizam automaticamente entre celular e computador.</span>
-            </div>
-            <div class="settings-group-list">
-              <button class="setting-btn" data-action="edit-profile">
-                <div>
-                  Nome e saudação
-                  <small>Exibido na tela inicial (ex.: ${esc(getGreetingInfo(state).greeting)}, ${esc(getGreetingInfo(state).name)})</small>
-                </div>
-                <span>${FinApp.UI_ICONS.edit}</span>
-              </button>
-              <button class="setting-btn" data-action="sync-now">
-                <div>
-                  Sincronizar agora
-                  <small>Busca as alterações mais recentes da nuvem</small>
-                </div>
-                <span>↻</span>
-              </button>
-              <button class="setting-btn" data-action="migrate-local-to-cloud" ${!state.pendingLocalMigration ? 'hidden' : ''}>
-                <div>
-                  Enviar dados locais para a nuvem
-                  <small>Sobe os lançamentos antigos deste aparelho</small>
-                </div>
-                <span>↑</span>
-              </button>
-              <button class="setting-btn danger" data-action="logout">
-                <div>
-                  Sair da conta
-                  <small>Permite entrar com outro e-mail e senha</small>
-                </div>
-                <span>→</span>
-              </button>
-            </div>
-          ` : `
-            <div class="account-cloud-box">
-              <span class="cloud-status-pill" style="color:var(--text-muted)"><span class="cloud-status-dot off"></span>Usando só neste aparelho</span>
-              <span class="small-note">Entre com e-mail e senha para salvar na nuvem e acessar de qualquer celular.</span>
-            </div>
-            <button class="btn btn-primary btn-block" data-action="open-login">Entrar ou criar conta</button>
-          `}
-        </div>
-
-        <div class="card">
-          <div class="card-header">
-            <h2 class="card-title">Categorias de saída (${expCats.length})</h2>
+        <div class="card card-compact">
+          <div class="cat-accordion-head">
+            <button type="button" class="cat-accordion-toggle" data-action="toggle-section" data-section="expCats" aria-expanded="${!expCollapsed}">
+              <h2 class="card-title">Categorias de saída <span class="cat-count-pill">${expCats.length}</span></h2>
+              <span class="cat-chev">${expCollapsed ? CHEV_DOWN : CHEV_UP}</span>
+            </button>
             <button class="card-link" data-action="new-category" data-type="expense">+ Nova</button>
           </div>
-          <div class="cat-grid">
-            ${expCats.map((c) => `
-              <button class="cat-chip-edit" data-action="edit-category" data-id="${esc(c.id)}">
-                ${FinApp.renderCategoryIcon(c, 14)}
-                <span>${esc(c.name)}</span>
-              </button>
-            `).join('')}
-          </div>
+          ${!expCollapsed ? `
+            <div class="cat-grid cat-grid-compact">
+              ${expCats.map((c) => `
+                <button class="cat-chip-edit cat-chip-compact" data-action="edit-category" data-id="${esc(c.id)}">
+                  ${FinApp.renderCategoryIcon(c, 13)}
+                  <span>${esc(c.name)}</span>
+                </button>
+              `).join('')}
+            </div>
+          ` : ''}
         </div>
 
-        <div class="card">
-          <div class="card-header">
-            <h2 class="card-title">Categorias de entrada (${incCats.length})</h2>
+        <div class="card card-compact">
+          <div class="cat-accordion-head">
+            <button type="button" class="cat-accordion-toggle" data-action="toggle-section" data-section="incCats" aria-expanded="${!incCollapsed}">
+              <h2 class="card-title">Categorias de entrada <span class="cat-count-pill">${incCats.length}</span></h2>
+              <span class="cat-chev">${incCollapsed ? CHEV_DOWN : CHEV_UP}</span>
+            </button>
             <button class="card-link" data-action="new-category" data-type="income">+ Nova</button>
           </div>
-          <div class="cat-grid">
-            ${incCats.map((c) => `
-              <button class="cat-chip-edit" data-action="edit-category" data-id="${esc(c.id)}">
-                ${FinApp.renderCategoryIcon(c, 14)}
-                <span>${esc(c.name)}</span>
-              </button>
-            `).join('')}
-          </div>
+          ${!incCollapsed ? `
+            <div class="cat-grid cat-grid-compact">
+              ${incCats.map((c) => `
+                <button class="cat-chip-edit cat-chip-compact" data-action="edit-category" data-id="${esc(c.id)}">
+                  ${FinApp.renderCategoryIcon(c, 13)}
+                  <span>${esc(c.name)}</span>
+                </button>
+              `).join('')}
+            </div>
+          ` : ''}
         </div>
 
-        <div class="card">
-          <div class="card-header">
-            <h2 class="card-title">Contas fixas e salário</h2>
-            <button class="card-link" data-action="manage-recurring">Gerenciar (${(state.recurring || []).length})</button>
-          </div>
-          <p class="small-note">Configure salário mensal, aluguel, energia, internet, plano de celular e serviços gerais para gerar todo mês com 1 toque.</p>
-        </div>
-
-        <div class="card">
-          <div class="card-header">
+        <div class="card card-compact">
+          <div class="card-header" style="margin-bottom:8px">
             <h2 class="card-title">Importar extrato (CSV / OFX / PDF)</h2>
             <button class="card-link" data-action="open-import">Abrir</button>
           </div>
-          <p class="small-note" style="margin-bottom:10px">
-            Traga seus lançamentos de Bradesco, Nubank, PicPay, Banco do Brasil ou Mercado Pago com sugestão automática de categoria e detecção de duplicados.
-          </p>
-          <button class="btn btn-primary btn-block" data-action="open-import">Selecionar arquivo CSV, OFX ou PDF</button>
+          <button class="btn btn-primary btn-block btn-sm" data-action="open-import" style="padding:10px 14px">Selecionar arquivo CSV, OFX ou PDF</button>
         </div>
 
-        <div class="card">
-          <div class="card-header">
-            <h2 class="card-title">Backup e dados no aparelho</h2>
+        <div class="card card-compact">
+          <div class="card-header" style="margin-bottom:8px">
+            <h2 class="card-title">Backup e dados</h2>
           </div>
-          <p class="small-note" style="margin-bottom:12px">
-            Seus dados ficam salvos só aqui (${esc(storageInfo)}). Faça backup de vez em quando para não perder nada se trocar de celular.
-          </p>
           <div class="settings-group-list">
             <button class="setting-btn" data-action="export-pdf">
               <div>
@@ -1297,24 +1261,10 @@
               </div>
               <span>PDF</span>
             </button>
-            <button class="setting-btn" data-action="export-backup">
-              <div>
-                Exportar backup (JSON)
-                <small>Baixa uma cópia com ${state.transactions.length} lançamentos</small>
-              </div>
-              <span>↓</span>
-            </button>
-            <button class="setting-btn" data-action="import-backup">
-              <div>
-                Importar backup (JSON)
-                <small>Restaura seus dados salvos anteriormente</small>
-              </div>
-              <span>↑</span>
-            </button>
             <button class="setting-btn" data-action="load-demo">
               <div>
                 Carregar dados de exemplo
-                <small>Útil para ver meses no verde e no vermelho</small>
+                <small>Útil para testar gráficos e faturas</small>
               </div>
               <span>${FinApp.UI_ICONS.sparkles}</span>
             </button>
@@ -1326,6 +1276,26 @@
               <span>${FinApp.UI_ICONS.trash}</span>
             </button>
           </div>
+        </div>
+
+        <div class="card card-compact account-compact-card">
+          <div class="card-header" style="margin-bottom:6px">
+            <h2 class="card-title">Conta e sincronização</h2>
+            ${user ? `<span class="cloud-status-pill compact"><span class="cloud-status-dot"></span>Nuvem</span>` : `<span class="cloud-status-pill compact" style="color:var(--text-muted)"><span class="cloud-status-dot off"></span>Local</span>`}
+          </div>
+          ${user ? `
+            <div class="account-compact-email">${esc(user.email)}</div>
+            <div class="account-compact-actions">
+              <button class="acc-mini-btn" data-action="edit-profile">${FinApp.UI_ICONS.edit} Perfil</button>
+              <button class="acc-mini-btn" data-action="sync-now">↻ Sincronizar</button>
+              ${state.pendingLocalMigration ? `<button class="acc-mini-btn primary" data-action="migrate-local-to-cloud">↑ Enviar local</button>` : ''}
+              <button class="acc-mini-btn danger" data-action="logout">Sair</button>
+            </div>
+          ` : `
+            <div class="account-compact-actions" style="margin-top:6px">
+              <button class="btn btn-primary btn-sm btn-block" data-action="open-login">Entrar ou criar conta</button>
+            </div>
+          `}
         </div>
 
         ${isAdmin ? `
