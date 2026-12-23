@@ -25,7 +25,8 @@
       paymentMethod: 'all'
     },
     selectedCardMonths: {},
-    collapsedSections: { expCats: true, incCats: true, backup: true, roadmap: true, health: true },
+    collapsedSections: { expCats: true, incCats: true, backup: true, roadmap: true, health: true, pushAdmin: true },
+    pushSubscribed: false,
     cardSelectMode: {},
     selectedTxIds: [],
     habitAmount: 20,
@@ -174,6 +175,26 @@
             ni.focus();
             try { ni.setSelectionRange(prevFocus, prevFocus); } catch (_) {}
           }
+        }
+      });
+    }
+    const pushForm = document.getElementById('admin-push-form');
+    if (pushForm) {
+      pushForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const title = document.getElementById('push-title').value.trim() || 'JR Finance';
+        const body = document.getElementById('push-body').value.trim();
+        if (!body) return;
+        const btn = pushForm.querySelector('button[type="submit"]');
+        if (btn) { btn.disabled = true; btn.textContent = 'Enviando...'; }
+        try {
+          const res = await FinApp.push.sendBroadcast(title, body);
+          showToast(`Enviado para ${res.sent || 0} de ${res.total || 0} aparelhos!`);
+          document.getElementById('push-body').value = '';
+        } catch (err) {
+          showToast((err && err.message) || 'Erro ao enviar notificação.');
+        } finally {
+          if (btn) { btn.disabled = false; btn.textContent = 'Enviar para todos os clientes'; }
         }
       });
     }
@@ -2215,6 +2236,21 @@
         }
         render();
         showToast('Agrupado por categoria!');
+      } else if (action === 'toggle-push') {
+        try {
+          if (state.pushSubscribed) {
+            await FinApp.push.unsubscribe();
+            state.pushSubscribed = false;
+            showToast('Notificações desativadas neste aparelho.');
+          } else {
+            await FinApp.push.subscribe();
+            state.pushSubscribed = true;
+            showToast('Notificações ativadas!');
+          }
+          render();
+        } catch (err) {
+          showToast((err && err.message) || 'Não foi possível alterar notificações.');
+        }
       } else if (action === 'export-pdf') {
         if (FinApp.report && FinApp.report.exportPDF) {
           FinApp.report.exportPDF(state, { openModal, closeModal, showToast });
@@ -2251,7 +2287,7 @@
     }
   }
 
-  const APP_VERSION = '30';
+  const APP_VERSION = '31';
   const SEEN_VERSION_KEY = 'jr_finance_seen_version';
   let splashStartedAt = 0;
   let splashTimer = null;
@@ -2828,6 +2864,12 @@
 
     if (session) {
       await enterCloudSession(session);
+      if (FinApp.push && FinApp.push.getCurrentSubscription) {
+        FinApp.push.getCurrentSubscription().then((sub) => {
+          state.pushSubscribed = Boolean(sub);
+          if (state.tab === 'ajustes') render();
+        }).catch(() => {});
+      }
       updateWelcomeSplashName();
       finishWelcomeSplash(4600);
     } else if (offlinePref) {

@@ -1485,7 +1485,39 @@
           `}
         </div>
 
+        ${user ? `
+        <div class="card card-compact">
+          <div class="card-header" style="margin-bottom:6px">
+            <h2 class="card-title">Notificações no celular</h2>
+            <span class="cat-count-pill">${state.pushSubscribed ? 'Ativas' : 'Desativadas'}</span>
+          </div>
+          <p class="small-note" style="margin-bottom:8px">Receba avisos de novidades e atualizações mesmo com o app fechado. No iPhone, adicione primeiro à Tela de Início.</p>
+          <button type="button" class="btn ${state.pushSubscribed ? 'btn-secondary' : 'btn-primary'} btn-sm btn-block" data-action="toggle-push">
+            ${state.pushSubscribed ? 'Desativar notificações neste aparelho' : 'Ativar notificações neste aparelho'}
+          </button>
+        </div>
+        ` : ''}
+
         ${isAdmin ? `
+        <div class="card card-compact">
+          <button type="button" class="cat-accordion-toggle" data-action="toggle-section" data-section="pushAdmin" aria-expanded="${!(sec.pushAdmin !== false)}">
+            <h2 class="card-title">Enviar notificação (ADM)</h2>
+            <span class="cat-chev">${sec.pushAdmin !== false ? CHEV_DOWN : CHEV_UP}</span>
+          </button>
+          ${sec.pushAdmin === false ? `
+            <form class="form-stack" id="admin-push-form" style="margin-top:10px">
+              <div class="field">
+                <label for="push-title">Título</label>
+                <input id="push-title" type="text" maxlength="80" placeholder="JR Finance" value="JR Finance" required />
+              </div>
+              <div class="field">
+                <label for="push-body">Mensagem</label>
+                <textarea id="push-body" rows="2" maxlength="240" placeholder="Ex.: Nova atualização disponível! Abra o app para conferir." required></textarea>
+              </div>
+              <button type="submit" class="btn btn-primary btn-sm btn-block">Enviar para todos os clientes</button>
+            </form>
+          ` : ''}
+        </div>
         <div class="card card-compact">
           <button type="button" class="cat-accordion-toggle" data-action="toggle-section" data-section="roadmap" aria-expanded="${!(sec.roadmap !== false)}">
             <h2 class="card-title">Evolução do JR Finance</h2>

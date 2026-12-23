@@ -1,4 +1,4 @@
-const APP_VERSION = '30';
+const APP_VERSION = '31';
 const CACHE_NAME = `jr-finance-v${APP_VERSION}`;
 const ASSETS = [
   './',
@@ -11,6 +11,7 @@ const ASSETS = [
   './js/importer.js',
   './js/report.js',
   './js/assistant.js',
+  './js/push.js',
   './js/ui.js',
   './js/app.js',
   './icons/icon-192.png',
@@ -83,5 +84,44 @@ self.addEventListener('fetch', (event) => {
         return res;
       })
       .catch(() => caches.match(req))
+  );
+});
+
+// Web Push notification received (even when the app is closed!)
+self.addEventListener('push', (event) => {
+  let payload = { title: 'JR Finance', body: 'Você tem uma novidade no app.', url: './index.html' };
+  try {
+    if (event.data) {
+      const parsed = event.data.json();
+      payload = { ...payload, ...parsed };
+    }
+  } catch (_) {
+    try {
+      if (event.data) payload.body = event.data.text();
+    } catch (_) {}
+  }
+
+  event.waitUntil(
+    self.registration.showNotification(payload.title || 'JR Finance', {
+      body: payload.body || '',
+      icon: './icons/icon-192.png',
+      badge: './icons/icon-192.png',
+      tag: 'jr-finance-push',
+      renotify: true,
+      data: { url: payload.url || './index.html' }
+    })
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl = (event.notification.data && event.notification.data.url) || './index.html';
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+      for (const client of clientList) {
+        if ('focus' in client) return client.focus();
+      }
+      if (self.clients.openWindow) return self.clients.openWindow(targetUrl);
+    })
   );
 });
