@@ -1,4 +1,4 @@
-const APP_VERSION = '25';
+const APP_VERSION = '26';
 const CACHE_NAME = `jr-finance-v${APP_VERSION}`;
 const ASSETS = [
   './',

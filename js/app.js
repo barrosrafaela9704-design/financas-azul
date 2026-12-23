@@ -25,7 +25,7 @@
       paymentMethod: 'all'
     },
     selectedCardMonths: {},
-    collapsedSections: { expCats: true, incCats: true, backup: true, roadmap: true },
+    collapsedSections: { expCats: true, incCats: true, backup: true, roadmap: true, health: true },
     cardSelectMode: {},
     selectedTxIds: [],
     habitAmount: 20,
@@ -1686,7 +1686,94 @@
     document.getElementById('btn-new-tx').addEventListener('click', () => openTxModal(null, 'expense'));
     const aiBtn = document.getElementById('btn-open-ai');
     if (aiBtn) {
-      aiBtn.addEventListener('click', () => {
+      let aiMoved = false;
+      let aiDragging = false;
+      let aiStartX = 0, aiStartY = 0, aiOrigL = 0, aiOrigT = 0;
+
+      const applyPos = (left, top) => {
+        const w = aiBtn.offsetWidth || 48;
+        const h = aiBtn.offsetHeight || 48;
+        const maxL = Math.max(8, window.innerWidth - w - 8);
+        const maxT = Math.max(8, window.innerHeight - h - 8);
+        const cl = Math.max(8, Math.min(maxL, left));
+        const ct = Math.max(8, Math.min(maxT, top));
+        aiBtn.style.left = `${cl}px`;
+        aiBtn.style.top = `${ct}px`;
+        aiBtn.style.right = 'auto';
+        aiBtn.style.bottom = 'auto';
+        return { left: cl, top: ct };
+      };
+
+      // Restore saved floating position
+      try {
+        const saved = JSON.parse(localStorage.getItem('jr_finance_ai_fab_pos_v1') || 'null');
+        if (saved && typeof saved.left === 'number' && typeof saved.top === 'number') {
+          applyPos(saved.left, saved.top);
+        }
+      } catch (_) {}
+
+      const startDrag = (cx, cy) => {
+        const r = aiBtn.getBoundingClientRect();
+        aiDragging = true;
+        aiMoved = false;
+        aiStartX = cx;
+        aiStartY = cy;
+        aiOrigL = r.left;
+        aiOrigT = r.top;
+        aiBtn.classList.add('dragging');
+      };
+      const moveDrag = (cx, cy, e) => {
+        if (!aiDragging) return;
+        const dx = cx - aiStartX;
+        const dy = cy - aiStartY;
+        if (!aiMoved && (Math.abs(dx) > 6 || Math.abs(dy) > 6)) aiMoved = true;
+        if (aiMoved) {
+          if (e && e.cancelable) e.preventDefault();
+          applyPos(aiOrigL + dx, aiOrigT + dy);
+        }
+      };
+      const endDrag = () => {
+        if (!aiDragging) return;
+        aiDragging = false;
+        aiBtn.classList.remove('dragging');
+        if (aiMoved) {
+          const r = aiBtn.getBoundingClientRect();
+          try {
+            localStorage.setItem('jr_finance_ai_fab_pos_v1', JSON.stringify({ left: r.left, top: r.top }));
+          } catch (_) {}
+        }
+      };
+
+      aiBtn.addEventListener('touchstart', (e) => {
+        if (e.touches.length === 1) startDrag(e.touches[0].clientX, e.touches[0].clientY);
+      }, { passive: true });
+      aiBtn.addEventListener('touchmove', (e) => {
+        if (e.touches.length === 1) moveDrag(e.touches[0].clientX, e.touches[0].clientY, e);
+      }, { passive: false });
+      aiBtn.addEventListener('touchend', endDrag);
+
+      aiBtn.addEventListener('mousedown', (e) => {
+        if (e.button === 0) startDrag(e.clientX, e.clientY);
+      });
+      window.addEventListener('mousemove', (e) => {
+        if (aiDragging) moveDrag(e.clientX, e.clientY, e);
+      });
+      window.addEventListener('mouseup', endDrag);
+
+      window.addEventListener('resize', () => {
+        if (aiBtn.style.left) {
+          const r = aiBtn.getBoundingClientRect();
+          applyPos(r.left, r.top);
+        }
+      });
+
+      aiBtn.addEventListener('click', (e) => {
+        if (aiMoved) {
+          e.preventDefault();
+          e.stopPropagation();
+          aiMoved = false;
+          return;
+        }
         if (FinApp.assistant && FinApp.assistant.open) {
           FinApp.assistant.open(state, { openModal });
         } else {
@@ -2090,7 +2177,7 @@
     }
   }
 
-  const APP_VERSION = '25';
+  const APP_VERSION = '26';
   const SEEN_VERSION_KEY = 'jr_finance_seen_version';
   let splashStartedAt = 0;
   let splashTimer = null;

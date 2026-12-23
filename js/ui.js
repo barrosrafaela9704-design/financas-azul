@@ -1063,39 +1063,44 @@
     const proj12 = monthlyEquiv * 12;
     const freqLabel = habitFreq === 'day' ? 'por dia' : habitFreq === 'week' ? 'por semana' : 'por mês';
 
+    const healthCollapsed = !state.collapsedSections || state.collapsedSections.health !== false;
     const healthCardHtml = `
-      <div class="card health-card">
-        <div class="card-header" style="margin-bottom:8px">
-          <h2 class="card-title">Saúde Financeira · JR Consultor</h2>
-          <span class="health-badge" style="background:${healthColor}18;color:${healthColor}">${healthLabel}</span>
-        </div>
-        <div class="health-top">
-          <div class="health-score-circle" style="border-color:${healthColor};color:${healthColor}">
-            <strong>${score}</strong>
-            <span>/100</span>
+      <div class="card card-compact health-card">
+        <button type="button" class="cat-accordion-toggle" data-action="toggle-section" data-section="health" aria-expanded="${!healthCollapsed}">
+          <h2 class="card-title">Saúde Financeira <span class="health-badge" style="background:${healthColor}18;color:${healthColor}">${score}/100 · ${healthLabel}</span></h2>
+          <span class="cat-chev">${healthCollapsed ? '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>' : '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"/></svg>'}</span>
+        </button>
+        ${!healthCollapsed ? `
+          <div style="margin-top:12px">
+            <div class="health-top">
+              <div class="health-score-circle" style="border-color:${healthColor};color:${healthColor}">
+                <strong>${score}</strong>
+                <span>/100</span>
+              </div>
+              <p class="health-tip">${esc(healthTip)}</p>
+            </div>
+            <div class="habit-box">
+              <div class="habit-title">Construa seu hábito no seu ritmo</div>
+              <div class="habit-sub">Escolha quanto cabe no seu momento agora (comece até com R$ 10):</div>
+              <div class="habit-presets">
+                ${[10, 20, 50, 100].map((v) => `<button type="button" class="habit-pill ${habitAmount === v ? 'active' : ''}" data-action="set-habit-amount" data-value="${v}">R$ ${v}</button>`).join('')}
+                <input id="habit-custom-input" type="number" min="1" step="1" class="habit-input" placeholder="Outro" value="${[10, 20, 50, 100].includes(habitAmount) ? '' : habitAmount}" aria-label="Outro valor" />
+              </div>
+              <div class="habit-freqs">
+                <button type="button" class="habit-freq-btn ${habitFreq === 'day' ? 'active' : ''}" data-action="set-habit-freq" data-value="day">Por dia</button>
+                <button type="button" class="habit-freq-btn ${habitFreq === 'week' ? 'active' : ''}" data-action="set-habit-freq" data-value="week">Por semana</button>
+                <button type="button" class="habit-freq-btn ${habitFreq === 'month' ? 'active' : ''}" data-action="set-habit-freq" data-value="month">Por mês</button>
+              </div>
+              <div class="habit-proj-grid">
+                <div class="habit-proj-item"><span>3 meses</span><strong class="money-mask">${FinApp.formatBRL(proj3)}</strong></div>
+                <div class="habit-proj-item"><span>6 meses</span><strong class="money-mask">${FinApp.formatBRL(proj6)}</strong></div>
+                <div class="habit-proj-item highlight"><span>12 meses</span><strong class="money-mask">${FinApp.formatBRL(proj12)}</strong></div>
+              </div>
+              <div class="habit-foot">Guardando <strong class="money-mask">${FinApp.formatBRL(habitAmount)}</strong> ${freqLabel}, você transforma disciplina em patrimônio.</div>
+              <button type="button" class="btn btn-primary btn-sm btn-block" data-action="open-ai" style="margin-top:8px">Consultar seu assistente pessoal de finanças</button>
+            </div>
           </div>
-          <p class="health-tip">${esc(healthTip)}</p>
-        </div>
-        <div class="habit-box">
-          <div class="habit-title">Construa seu hábito no seu ritmo</div>
-          <div class="habit-sub">Escolha quanto cabe no seu momento agora (comece até com R$ 10):</div>
-          <div class="habit-presets">
-            ${[10, 20, 50, 100].map((v) => `<button type="button" class="habit-pill ${habitAmount === v ? 'active' : ''}" data-action="set-habit-amount" data-value="${v}">R$ ${v}</button>`).join('')}
-            <input id="habit-custom-input" type="number" min="1" step="1" class="habit-input" placeholder="Outro" value="${[10, 20, 50, 100].includes(habitAmount) ? '' : habitAmount}" aria-label="Outro valor" />
-          </div>
-          <div class="habit-freqs">
-            <button type="button" class="habit-freq-btn ${habitFreq === 'day' ? 'active' : ''}" data-action="set-habit-freq" data-value="day">Por dia</button>
-            <button type="button" class="habit-freq-btn ${habitFreq === 'week' ? 'active' : ''}" data-action="set-habit-freq" data-value="week">Por semana</button>
-            <button type="button" class="habit-freq-btn ${habitFreq === 'month' ? 'active' : ''}" data-action="set-habit-freq" data-value="month">Por mês</button>
-          </div>
-          <div class="habit-proj-grid">
-            <div class="habit-proj-item"><span>3 meses</span><strong class="money-mask">${FinApp.formatBRL(proj3)}</strong></div>
-            <div class="habit-proj-item"><span>6 meses</span><strong class="money-mask">${FinApp.formatBRL(proj6)}</strong></div>
-            <div class="habit-proj-item highlight"><span>12 meses</span><strong class="money-mask">${FinApp.formatBRL(proj12)}</strong></div>
-          </div>
-          <div class="habit-foot">Guardando <strong class="money-mask">${FinApp.formatBRL(habitAmount)}</strong> ${freqLabel}, você transforma disciplina em patrimônio.</div>
-          <button type="button" class="btn btn-primary btn-sm btn-block" data-action="open-ai" style="margin-top:8px">Consultar JR Consultor</button>
-        </div>
+        ` : ''}
       </div>
     `;
 
@@ -1125,10 +1130,10 @@
           <button class="btn btn-primary btn-block" data-action="new-inv">＋ Novo investimento ou meta</button>
         </div>
 
-        ${healthCardHtml}
-
         <h3 class="section-subhead">Meus investimentos e objetivos (${investments.length})</h3>
         ${investmentsHtml}
+
+        ${healthCardHtml}
 
         <div class="card">
           <div class="card-header">
