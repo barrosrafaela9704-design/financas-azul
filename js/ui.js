@@ -306,6 +306,14 @@
         <div class="hero-card status-navy">
           <div class="hero-top">
             <span class="hero-label">Saldo na conta agora</span>
+            <button
+              type="button"
+              class="eye-toggle-btn"
+              data-action="toggle-privacy"
+              aria-pressed="${state.hideValues ? 'true' : 'false'}"
+              aria-label="${state.hideValues ? 'Mostrar valores' : 'Ocultar valores'}"
+              title="${state.hideValues ? 'Mostrar valores' : 'Ocultar valores'}"
+            >${state.hideValues ? FinApp.UI_ICONS.eyeOff : FinApp.UI_ICONS.eye}</button>
           </div>
           <div class="hero-amount">${FinApp.formatBRL(totals.availableBalance)}</div>
           <p class="hero-note">${esc(heroNote)}</p>

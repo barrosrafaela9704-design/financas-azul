@@ -14,6 +14,7 @@
     budgets: {},
     user: null,
     userProfile: { name: '', greeting: 'Bem-vinda' },
+    hideValues: false,
     offlineMode: false,
     pendingLocalMigration: null,
     filters: {
@@ -1797,6 +1798,12 @@
         } catch (err) {
           showToast((err && err.message) || 'Erro ao sincronizar.');
         }
+      } else if (action === 'toggle-privacy') {
+        state.hideValues = !state.hideValues;
+        document.body.classList.toggle('values-hidden', state.hideValues);
+        try { localStorage.setItem('jr_finance_hide_values_v1', state.hideValues ? '1' : '0'); } catch (_) {}
+        render();
+        showToast(state.hideValues ? 'Valores ocultados.' : 'Valores visíveis.');
       } else if (action === 'edit-profile') {
         openProfileModal();
       } else if (action === 'open-import') {
@@ -1846,7 +1853,7 @@
     }
   }
 
-  const APP_VERSION = '17';
+  const APP_VERSION = '18';
   const SEEN_VERSION_KEY = 'jr_finance_seen_version';
 
   function registerSW() {
@@ -1899,6 +1906,12 @@
     if (navigator.storage && navigator.storage.persist) {
       navigator.storage.persist().catch(() => {});
     }
+
+    // Restore privacy eye preference before first render
+    try {
+      state.hideValues = localStorage.getItem('jr_finance_hide_values_v1') === '1';
+      document.body.classList.toggle('values-hidden', state.hideValues);
+    } catch (_) {}
 
     cacheElements();
     await FinApp.db.init();

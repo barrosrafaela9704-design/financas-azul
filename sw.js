@@ -1,4 +1,4 @@
-const APP_VERSION = '17';
+const APP_VERSION = '18';
 const CACHE_NAME = `jr-finance-v${APP_VERSION}`;
 const ASSETS = [
   './',
@@ -15,7 +15,8 @@ const ASSETS = [
   './icons/icon-512.png',
   './icons/apple-touch-icon.png',
   './icons/logo-badge.png',
-  './icons/logo-banner.png'
+  './icons/logo-banner.png',
+  './icons/logo-light.png'
 ];
 
 self.addEventListener('install', (event) => {

@@ -77,6 +77,8 @@
     pix: `<svg ${SVG_ATTR}><path d="m12 3 5.5 5.5a2 2 0 0 1 0 2.8L12 16.8l-5.5-5.5a2 2 0 0 1 0-2.8Z"/><path d="m12 7.2 5.5 5.5a2 2 0 0 1 0 2.8L12 21l-5.5-5.5a2 2 0 0 1 0-2.8Z"/></svg>`,
     trash: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>`,
     edit: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>`,
+    eye: `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.1 12.3a1 1 0 0 1 0-.6C3.4 7.5 7.4 4.5 12 4.5s8.6 3 9.9 7.2a1 1 0 0 1 0 .6c-1.3 4.2-5.3 7.2-9.9 7.2s-8.6-3-9.9-7.2Z"/><circle cx="12" cy="12" r="3"/></svg>`,
+    eyeOff: `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.7 5.1A10 10 0 0 1 12 5c4.6 0 8.6 3 9.9 7.2a1 1 0 0 1 0 .6 11 11 0 0 1-2.6 4.1"/><path d="M6.6 6.6A11.3 11.3 0 0 0 2.1 11.7a1 1 0 0 0 0 .6C3.4 16.5 7.4 19.5 12 19.5a9.9 9.9 0 0 0 4.8-1.2"/><path d="M14.1 14.1a3 3 0 0 1-4.2-4.2"/><path d="m2 2 20 20"/></svg>`,
     tag: `<svg ${SVG_ATTR}><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L2 12V2h10l8.6 8.6a2 2 0 0 1 0 2.8Z"/><circle cx="7" cy="7" r="1.2" fill="currentColor" stroke="none"/></svg>`
   };
 

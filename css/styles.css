@@ -2495,37 +2495,35 @@ button {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 5px;
   width: 100%;
+  padding: 2px 0 0;
 }
 
-.brand-banner-card {
-  background: #FFFFFF;
-  border-radius: 18px;
-  padding: 8px 26px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.18), 0 0 0 1px rgba(212, 168, 67, 0.28);
-  max-width: 240px;
-  width: 100%;
-}
-
-.brand-banner-img {
-  height: 58px;
+.brand-hero-logo {
+  height: 82px;
   width: auto;
-  max-width: 100%;
+  max-width: 78%;
   object-fit: contain;
   display: block;
+  filter: drop-shadow(0 2px 10px rgba(0, 0, 0, 0.16));
+}
+
+.header-gold-rule {
+  width: 52px;
+  height: 1.5px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent 0%, rgba(226, 184, 87, 0.85) 50%, transparent 100%);
+  margin: 1px auto 3px;
 }
 
 .app-subtitle.banner-subtitle {
   margin: 0;
-  font-size: 0.7rem;
-  font-weight: 700;
-  letter-spacing: 0.12em;
+  font-size: 0.67rem;
+  font-weight: 600;
+  letter-spacing: 0.16em;
   text-transform: uppercase;
-  opacity: 0.9;
+  opacity: 0.82;
   text-align: center;
 }
 
@@ -2560,6 +2558,78 @@ button {
   border-radius: 999px;
   background: linear-gradient(90deg, transparent 0%, #D4A843 50%, transparent 100%);
   margin: 8px auto 10px;
+}
+
+/* Bank-style Privacy Eye Toggle & Value Mask */
+.eye-toggle-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #FFFFFF;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  transition: background 0.15s ease, transform 0.12s ease;
+}
+.eye-toggle-btn:hover { background: rgba(255, 255, 255, 0.24); }
+.eye-toggle-btn:active { transform: scale(0.94); }
+
+.hero-amount,
+.hero-stat-value,
+.hero-subline strong,
+.hero-note,
+.split-income-val,
+.metric-value,
+.breakdown-val,
+.tx-amount,
+.extrato-kpi-val,
+.extrato-mini-val,
+.acc-stat-val,
+.invoice-pill-val,
+.invoice-header strong,
+.invoice-detail-top .text-red,
+.reserve-amount,
+.reserve-meta-sub,
+.reserve-hint strong,
+.inv-nums strong,
+.inv-nums span,
+.donut-center-val,
+.card-dates-row strong,
+.card-limit-top strong,
+.loan-progress-top span:last-child,
+.history-month-sub {
+  transition: filter 0.2s ease;
+}
+
+body.values-hidden .hero-amount,
+body.values-hidden .hero-stat-value,
+body.values-hidden .hero-subline strong,
+body.values-hidden .hero-note,
+body.values-hidden .split-income-val,
+body.values-hidden .metric-value,
+body.values-hidden .breakdown-val,
+body.values-hidden .tx-amount,
+body.values-hidden .extrato-kpi-val,
+body.values-hidden .extrato-mini-val,
+body.values-hidden .acc-stat-val,
+body.values-hidden .invoice-pill-val,
+body.values-hidden .invoice-header strong,
+body.values-hidden .invoice-detail-top .text-red,
+body.values-hidden .reserve-amount,
+body.values-hidden .reserve-meta-sub,
+body.values-hidden .reserve-hint strong,
+body.values-hidden .inv-nums strong,
+body.values-hidden .inv-nums span,
+body.values-hidden .donut-center-val,
+body.values-hidden .card-dates-row strong,
+body.values-hidden .card-limit-top strong,
+body.values-hidden .loan-progress-top span:last-child,
+body.values-hidden .history-month-sub {
+  filter: blur(7px);
+  user-select: none;
+  pointer-events: none;
 }
 
 /* Larger screens */
