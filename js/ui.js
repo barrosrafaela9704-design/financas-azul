@@ -323,7 +323,7 @@
               <div class="hero-stat-value" style="font-size:0.9rem">${FinApp.formatBRL(totals.income)}</div>
             </div>
             <div class="hero-stat" style="padding:9px 10px">
-              <div class="hero-stat-label">Já pago</div>
+              <div class="hero-stat-label">Pago</div>
               <div class="hero-stat-value" style="font-size:0.9rem">${FinApp.formatBRL(totals.paidExpense)}</div>
             </div>
             <div class="hero-stat" style="padding:9px 10px">
@@ -413,7 +413,10 @@
 
     const q = (f.search || '').trim().toLowerCase();
     const filtered = monthTxs.filter((tx) => {
-      if (f.type !== 'all' && tx.type !== f.type) return false;
+      if (f.type === 'income' && tx.type !== 'income') return false;
+      // Aba "Saídas": somente saídas marcadas como Pago (pelo check ou dentro do lançamento)
+      if (f.type === 'expense' && !(tx.type === 'expense' && tx.paid)) return false;
+      if (f.type === 'open' && !(tx.type === 'expense' && !tx.paid)) return false;
       if (f.accountId !== 'all' && tx.accountId !== f.accountId) return false;
       if (f.categoryId !== 'all' && tx.categoryId !== f.categoryId) return false;
       if (f.paymentMethod && f.paymentMethod !== 'all' && (tx.paymentMethod || '') !== f.paymentMethod) return false;
@@ -461,6 +464,7 @@
             <button class="chip ${f.type === 'all' ? 'active' : ''}" data-action="filter-type" data-value="all">Tudo</button>
             <button class="chip ${f.type === 'income' ? 'active' : ''}" data-action="filter-type" data-value="income">Entradas</button>
             <button class="chip ${f.type === 'expense' ? 'active' : ''}" data-action="filter-type" data-value="expense">Saídas</button>
+            <button class="chip ${f.type === 'open' ? 'active' : ''}" data-action="filter-type" data-value="open">Em aberto</button>
             <select class="filter-select" id="filter-payment" aria-label="Filtrar por forma de pagamento">
               <option value="all">Qualquer pagamento</option>
               ${FinApp.PAYMENT_METHODS.map((pm) => `<option value="${esc(pm.id)}" ${f.paymentMethod === pm.id ? 'selected' : ''}>${esc(pm.short)}</option>`).join('')}
@@ -489,7 +493,7 @@
           </div>
           <div class="extrato-sum-bottom">
             <div>
-              <div class="extrato-mini-lbl">Já pago</div>
+              <div class="extrato-mini-lbl">Pago</div>
               <div class="extrato-mini-val">${FinApp.formatBRL(filteredPaid)}</div>
             </div>
             <div>
@@ -1140,9 +1144,12 @@
         <div class="card">
           <div class="card-header">
             <h2 class="card-title">Entradas × Saídas (6 meses)</h2>
-            <div class="legend-row">
-              <span><i class="legend-dot" style="background:var(--green)"></i>Entr.</span>
-              <span><i class="legend-dot" style="background:var(--red)"></i>Saíd.</span>
+            <div style="display:flex;align-items:center;gap:10px">
+              <div class="legend-row">
+                <span><i class="legend-dot" style="background:var(--green)"></i>Entr.</span>
+                <span><i class="legend-dot" style="background:var(--red)"></i>Saíd.</span>
+              </div>
+              <button class="card-link" data-action="export-pdf">PDF</button>
             </div>
           </div>
           <div class="bar-chart">${chartHtml}</div>
@@ -1277,6 +1284,13 @@
             Seus dados ficam salvos só aqui (${esc(storageInfo)}). Faça backup de vez em quando para não perder nada se trocar de celular.
           </p>
           <div class="settings-group-list">
+            <button class="setting-btn" data-action="export-pdf">
+              <div>
+                Exportar relatório completo (PDF)
+                <small>Resumo, metas, patrimônio, orçamento e gráfico verde/vermelho</small>
+              </div>
+              <span>PDF</span>
+            </button>
             <button class="setting-btn" data-action="export-backup">
               <div>
                 Exportar backup (JSON)

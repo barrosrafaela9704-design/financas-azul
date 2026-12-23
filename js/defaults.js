@@ -22,7 +22,7 @@
     },
     metas: {
       title: 'Metas e Investimentos',
-      subtitle: 'Reserva, objetivos e orçamento',
+      subtitle: 'Reserva, objetivos e patrimônio',
       color: '#1F5648',
       showMonthNav: true
     },

@@ -220,11 +220,15 @@
     </div>
   </div>
 
+  <!-- Printable PDF report container (only visible during window.print()) -->
+  <div id="print-report-root" aria-hidden="true"></div>
+
   <!-- Classic deferred scripts so the app works even over file:// -->
   <script src="./js/defaults.js" defer></script>
   <script src="./js/supabase.js" defer></script>
   <script src="./js/db.js" defer></script>
   <script src="./js/importer.js" defer></script>
+  <script src="./js/report.js" defer></script>
   <script src="./js/ui.js" defer></script>
   <script src="./js/app.js" defer></script>
 </body>

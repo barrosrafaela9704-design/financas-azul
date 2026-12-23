@@ -309,7 +309,7 @@
 
         <label class="checkbox-row">
           <input id="tx-paid" type="checkbox" ${(isEdit ? existing.paid !== false : defaultDate <= FinApp.todayISO()) ? 'checked' : ''} />
-          <span id="tx-paid-label">${currentType === 'income' ? 'Já recebido' : 'Já pago'}</span>
+          <span id="tx-paid-label">${currentType === 'income' ? 'Recebido' : 'Pago'}</span>
         </label>
 
         <div class="modal-actions">
@@ -396,7 +396,7 @@
           b.classList.toggle('active', b.dataset.txType === currentType);
         });
         catSelect.innerHTML = buildCategoryOptions(currentType, null);
-        paidLabel.textContent = currentType === 'income' ? 'Já recebido' : 'Já pago';
+        paidLabel.textContent = currentType === 'income' ? 'Recebido' : 'Pago';
         if (instBox) instBox.hidden = currentType !== 'expense';
         if (!isEdit) {
           currentPayment = currentType === 'income' ? 'transfer' : 'pix';
@@ -1885,6 +1885,10 @@
         render();
         showAuthScreen('login');
         showToast('Você saiu da conta.');
+      } else if (action === 'export-pdf') {
+        if (FinApp.report && FinApp.report.exportPDF) {
+          FinApp.report.exportPDF(state);
+        }
       } else if (action === 'export-backup') {
         await handleExport();
       } else if (action === 'import-backup') {
@@ -1915,7 +1919,7 @@
     }
   }
 
-  const APP_VERSION = '19';
+  const APP_VERSION = '20';
   const SEEN_VERSION_KEY = 'jr_finance_seen_version';
 
   function registerSW() {
