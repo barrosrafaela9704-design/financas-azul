@@ -1947,8 +1947,11 @@
     }
   }
 
-  const APP_VERSION = '23';
+  const APP_VERSION = '24';
   const SEEN_VERSION_KEY = 'jr_finance_seen_version';
+  let splashStartedAt = 0;
+  let splashTimer = null;
+  let splashDone = false;
 
   function showUpdateBanner(title, sub, btnText, onClick) {
     const banner = document.getElementById('update-banner');
@@ -1969,31 +1972,66 @@
     };
   }
 
-  function showWelcomeSplash() {
-    const splash = document.getElementById('welcome-splash');
+  function updateWelcomeSplashName() {
     const greetEl = document.getElementById('welcome-splash-greeting');
-    if (!splash) return;
+    if (!greetEl) return;
     const prof = state.userProfile || {};
     const greeting = prof.greeting || 'Bem-vinda';
     let name = (prof.name || '').trim();
     if (!name && state.user && state.user.full_name) {
       name = state.user.full_name.trim();
     }
-    if (greetEl) {
-      greetEl.textContent = name ? `${greeting}, ${name}` : greeting;
+    greetEl.textContent = name ? `${greeting}, ${name}` : greeting;
+  }
+
+  function hideWelcomeSplashImmediate() {
+    const splash = document.getElementById('welcome-splash');
+    if (splashTimer) {
+      clearTimeout(splashTimer);
+      splashTimer = null;
     }
+    splashDone = true;
+    if (splash) {
+      splash.classList.remove('fade-out');
+      splash.hidden = true;
+    }
+  }
+
+  function startWelcomeSplash() {
+    const splash = document.getElementById('welcome-splash');
+    if (!splash) return;
+    if (splashTimer) {
+      clearTimeout(splashTimer);
+      splashTimer = null;
+    }
+    splashDone = false;
+    splashStartedAt = Date.now();
+    updateWelcomeSplashName();
     splash.classList.remove('fade-out');
     splash.hidden = false;
+    splash.onclick = () => finishWelcomeSplash(0);
+  }
 
-    let dismissed = false;
-    const dismiss = () => {
-      if (dismissed) return;
-      dismissed = true;
+  function finishWelcomeSplash(minDurationMs) {
+    const splash = document.getElementById('welcome-splash');
+    if (!splash || splashDone) return;
+    const targetMs = typeof minDurationMs === 'number' ? minDurationMs : 3800;
+    const elapsed = Date.now() - (splashStartedAt || Date.now());
+    const wait = Math.max(0, targetMs - elapsed);
+    if (splashTimer) clearTimeout(splashTimer);
+    splashTimer = setTimeout(() => {
+      if (splashDone) return;
+      splashDone = true;
       splash.classList.add('fade-out');
-      setTimeout(() => { splash.hidden = true; }, 420);
-    };
-    splash.addEventListener('click', dismiss, { once: true });
-    setTimeout(dismiss, 1850);
+      setTimeout(() => {
+        splash.hidden = true;
+      }, 450);
+    }, wait);
+  }
+
+  function showWelcomeSplash() {
+    startWelcomeSplash();
+    finishWelcomeSplash(3800);
   }
 
   function bindSwipeEvents() {
@@ -2215,6 +2253,7 @@
     } catch (_) {}
 
     cacheElements();
+    startWelcomeSplash();
     await FinApp.db.init();
     bindAuthEvents();
     bindGlobalEvents();
@@ -2227,15 +2266,18 @@
 
     if (session) {
       await enterCloudSession(session);
-      showWelcomeSplash();
+      updateWelcomeSplashName();
+      finishWelcomeSplash(3800);
     } else if (offlinePref) {
       state.offlineMode = true;
       await reloadData();
       render();
-      showWelcomeSplash();
+      updateWelcomeSplashName();
+      finishWelcomeSplash(3800);
     } else {
       await reloadData();
       render();
+      hideWelcomeSplashImmediate();
       showAuthScreen('login');
     }
 

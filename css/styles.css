@@ -2884,65 +2884,124 @@ body.values-hidden .history-month-sub {
 }
 
 /* ==========================================================================
-   Welcome Splash Screen (shown briefly on app open)
+   Welcome Splash Screen (shown on app open for ~3.8s before Resumo)
    ========================================================================== */
 .welcome-splash {
   position: fixed;
   inset: 0;
   z-index: 200;
-  background: radial-gradient(circle at 50% 38%, #143D69 0%, #0B2A4A 52%, #071A2F 100%);
+  background: radial-gradient(circle at 50% 36%, #143D69 0%, #0B2A4A 54%, #061526 100%);
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 28px;
   cursor: pointer;
+  overflow: hidden;
   opacity: 1;
-  transition: opacity 0.42s ease;
+  transition: opacity 0.45s ease;
 }
 .welcome-splash.fade-out {
   opacity: 0;
   pointer-events: none;
 }
+.welcome-splash-glow {
+  position: absolute;
+  width: 280px;
+  height: 280px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(217, 180, 85, 0.16) 0%, rgba(217, 180, 85, 0) 70%);
+  top: 32%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  animation: splashGlow 3.2s ease-in-out infinite alternate;
+  pointer-events: none;
+}
 .welcome-splash-inner {
+  position: relative;
+  z-index: 1;
   text-align: center;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
-  animation: splashRise 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+  gap: 8px;
+  max-width: 340px;
 }
 .welcome-splash-logo {
-  height: 112px;
+  height: 118px;
   width: auto;
   max-width: 78vw;
   object-fit: contain;
-  filter: drop-shadow(0 8px 28px rgba(0, 0, 0, 0.35));
+  filter: drop-shadow(0 10px 28px rgba(0, 0, 0, 0.4));
+  animation: splashLogoIn 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .welcome-splash-rule {
-  width: 68px;
+  width: 0;
   height: 1.5px;
   border-radius: 999px;
-  background: linear-gradient(90deg, transparent 0%, #D9B455 50%, transparent 100%);
+  background: linear-gradient(90deg, transparent 0%, #E8C96F 50%, transparent 100%);
   margin: 4px 0 6px;
+  animation: splashRuleExpand 0.7s 0.25s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 .welcome-splash-greeting {
   margin: 0;
-  font-size: 1.32rem;
+  font-size: 1.38rem;
   font-weight: 800;
   color: #FFFFFF;
   letter-spacing: -0.02em;
+  animation: splashRise 0.55s 0.25s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.welcome-splash-tagline {
+  margin: 2px 0 0;
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: #F2D680;
+  letter-spacing: 0.01em;
+  animation: splashRise 0.55s 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .welcome-splash-sub {
   margin: 0;
-  font-size: 0.78rem;
-  font-weight: 500;
+  font-size: 0.72rem;
+  font-weight: 600;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: rgba(232, 201, 111, 0.88);
+  color: rgba(255, 255, 255, 0.72);
+  animation: splashRise 0.55s 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.welcome-splash-bar {
+  width: 120px;
+  height: 2.5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+  margin-top: 18px;
+}
+.welcome-splash-bar span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, #C99700, #F2D680);
+  transform-origin: left center;
+  animation: splashProgress 3.6s linear forwards;
+}
+@keyframes splashLogoIn {
+  from { opacity: 0; transform: translateY(10px) scale(0.9); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes splashRuleExpand {
+  from { width: 0; opacity: 0; }
+  to { width: 78px; opacity: 1; }
 }
 @keyframes splashRise {
-  from { opacity: 0; transform: translateY(14px) scale(0.96); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes splashGlow {
+  from { opacity: 0.75; transform: translate(-50%, -50%) scale(0.94); }
+  to { opacity: 1; transform: translate(-50%, -50%) scale(1.08); }
+}
+@keyframes splashProgress {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
 }
 
 /* ==========================================================================

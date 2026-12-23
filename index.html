@@ -22,7 +22,7 @@
     <!-- Top Header -->
     <header class="app-header">
       <div class="header-inner header-centered">
-        <button class="header-action-btn header-ai-float" id="btn-open-ai" data-action="open-ai" title="Consultoria de IA" aria-label="Abrir Assistente de IA">
+        <button class="header-action-btn header-ai-float" id="btn-open-ai" data-action="open-ai" title="JR Consultor · IA" aria-label="Abrir JR Consultor">
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="m12 3 1.9 5.3L19.2 10l-5.3 1.8L12 17l-1.9-5.2L4.8 10l5.3-1.7Z"/>
             <path d="M19 3v3"/>
@@ -238,13 +238,16 @@
     </div>
   </div>
 
-  <!-- Welcome Splash Screen (shown briefly on app open) -->
+  <!-- Welcome Splash Screen (shown on app open for ~3.8s before Resumo) -->
   <div class="welcome-splash" id="welcome-splash" hidden aria-label="Boas-vindas">
+    <div class="welcome-splash-glow" aria-hidden="true"></div>
     <div class="welcome-splash-inner">
       <img src="./icons/logo-light.png" alt="JR Finance" class="welcome-splash-logo" />
       <div class="welcome-splash-rule" aria-hidden="true"></div>
       <p class="welcome-splash-greeting" id="welcome-splash-greeting">Bem-vinda</p>
-      <p class="welcome-splash-sub">Sua gestão financeira pessoal</p>
+      <p class="welcome-splash-tagline">Clareza financeira é o novo luxo.</p>
+      <p class="welcome-splash-sub">Organize hoje. Prospere no seu ritmo.</p>
+      <div class="welcome-splash-bar" aria-hidden="true"><span></span></div>
     </div>
   </div>
 

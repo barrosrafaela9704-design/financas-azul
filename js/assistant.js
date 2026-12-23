@@ -225,13 +225,13 @@
     const history = [
       {
         role: 'ai',
-        text: `${hello} Sou seu **Assistente JR**. Posso analisar seu mês, faturas, reserva e responder dúvidas de finanças sem você sair do app.`
+        text: `${hello} Sou o **JR Consultor**, sua consultoria financeira exclusiva dentro do app. Posso analisar seu mês, faturas, reserva e tirar dúvidas de finanças.`
       }
     ];
 
     const html = `
       <div class="ai-chat-wrap">
-        <p class="ai-disclaimer">Consultoria inteligente baseada nos seus dados locais · não substitui consultor financeiro registrado.</p>
+        <p class="ai-disclaimer">JR Consultor · Consultoria inteligente baseada nos seus dados</p>
         <div class="ai-chips">
           ${SUGGESTIONS.map((s) => `<button type="button" class="ai-chip" data-ai-q="${esc(s)}">${esc(s)}</button>`).join('')}
         </div>
@@ -243,7 +243,7 @@
       </div>
     `;
 
-    openModal('Assistente de IA', html);
+    openModal('JR Consultor · IA', html);
 
     const box = document.getElementById('ai-messages');
     const form = document.getElementById('ai-form');
