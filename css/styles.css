@@ -3706,3 +3706,68 @@ body.values-hidden .history-month-sub {
   margin-top: 1px;
   font-variant-numeric: tabular-nums;
 }
+
+/* Client Profile Photo Avatars */
+.welcome-user-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0;
+  text-align: left;
+  min-width: 0;
+}
+.user-avatar-sm {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1.5px solid rgba(201, 151, 0, 0.6);
+  flex-shrink: 0;
+}
+.user-avatar-md {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1.5px solid rgba(201, 151, 0, 0.6);
+  flex-shrink: 0;
+}
+.user-avatar-lg {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid rgba(201, 151, 0, 0.72);
+  flex-shrink: 0;
+}
+.user-avatar-sm.initials,
+.user-avatar-md.initials,
+.user-avatar-lg.initials {
+  display: grid;
+  place-items: center;
+  background: linear-gradient(135deg, #0B2A4A 0%, #143D69 100%);
+  color: #F2D680;
+  font-weight: 800;
+}
+.user-avatar-sm.initials { font-size: 0.8rem; }
+.user-avatar-md.initials { font-size: 0.96rem; }
+.user-avatar-lg.initials { font-size: 1.4rem; }
+.account-compact-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.account-avatar-pick {
+  padding: 0;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.prof-photo-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+}

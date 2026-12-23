@@ -1427,9 +1427,29 @@
   }
 
   function openProfileModal() {
-    const prof = state.userProfile || { name: '', greeting: 'Bem-vinda' };
-    openModal('Seu nome e saudação', `
+    const prof = state.userProfile || { name: '', greeting: 'Bem-vinda', photo: '' };
+    let pendingPhoto = prof.photo || '';
+    const renderPreview = () => {
+      const box = document.getElementById('prof-photo-preview');
+      const rmBtn = document.getElementById('prof-photo-remove');
+      if (box) {
+        box.innerHTML = pendingPhoto
+          ? `<img src="${esc(pendingPhoto)}" alt="Foto" class="user-avatar-lg" />`
+          : `<span class="user-avatar-lg initials">${esc(((prof.name || 'J').trim().slice(0, 1) || 'J').toUpperCase())}</span>`;
+      }
+      if (rmBtn) rmBtn.hidden = !pendingPhoto;
+    };
+
+    openModal('Seu perfil e foto', `
       <form class="form-stack" id="profile-form">
+        <div class="prof-photo-row">
+          <div id="prof-photo-preview"></div>
+          <div style="display:flex;flex-direction:column;gap:6px;flex:1">
+            <label class="btn btn-secondary btn-sm" for="prof-photo-input" style="cursor:pointer;text-align:center">Escolher foto</label>
+            <input id="prof-photo-input" type="file" accept="image/*" hidden />
+            <button type="button" class="btn btn-danger btn-sm" id="prof-photo-remove" ${!pendingPhoto ? 'hidden' : ''}>Remover foto</button>
+          </div>
+        </div>
         <div class="field">
           <label for="prof-greeting">Saudação</label>
           <select id="prof-greeting">
@@ -1442,21 +1462,62 @@
           <label for="prof-name">Nome exibido na tela inicial</label>
           <input id="prof-name" required placeholder="Seu nome" value="${esc(prof.name || (state.user && state.user.full_name) || '')}" />
         </div>
-        <button type="submit" class="btn btn-primary btn-block">Salvar</button>
+        <button type="submit" class="btn btn-primary btn-block">Salvar perfil</button>
       </form>
     `);
+
+    renderPreview();
+
+    const fileInp = document.getElementById('prof-photo-input');
+    if (fileInp) {
+      fileInp.addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          const img = new Image();
+          img.onload = () => {
+            const size = 160;
+            const canvas = document.createElement('canvas');
+            canvas.width = size;
+            canvas.height = size;
+            const ctx = canvas.getContext('2d');
+            const minSide = Math.min(img.width, img.height);
+            const sx = (img.width - minSide) / 2;
+            const sy = (img.height - minSide) / 2;
+            ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+            pendingPhoto = canvas.toDataURL('image/jpeg', 0.8);
+            renderPreview();
+          };
+          img.src = String(reader.result || '');
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    const rmBtn = document.getElementById('prof-photo-remove');
+    if (rmBtn) {
+      rmBtn.addEventListener('click', () => {
+        pendingPhoto = '';
+        renderPreview();
+      });
+    }
 
     document.getElementById('profile-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const next = {
         greeting: document.getElementById('prof-greeting').value,
-        name: document.getElementById('prof-name').value.trim()
+        name: document.getElementById('prof-name').value.trim(),
+        photo: pendingPhoto
       };
       await FinApp.db.putSetting('user-profile', next);
       state.userProfile = next;
+      try {
+        localStorage.setItem('jr_finance_cached_profile_v1', JSON.stringify({ greeting: next.greeting, name: next.name }));
+      } catch (_) {}
       closeModal();
       render();
-      showToast('Saudação atualizada!');
+      showToast('Perfil atualizado!');
     });
   }
 
@@ -2177,7 +2238,7 @@
     }
   }
 
-  const APP_VERSION = '28';
+  const APP_VERSION = '29';
   const SEEN_VERSION_KEY = 'jr_finance_seen_version';
   let splashStartedAt = 0;
   let splashTimer = null;

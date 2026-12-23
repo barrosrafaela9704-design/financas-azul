@@ -316,8 +316,13 @@
         ${renderDemoBanner(state)}
 
         <div class="welcome-row">
-          <p class="welcome-text"><span>${esc(greeting)},</span> ${esc(name)}</p>
-          <button type="button" class="welcome-edit-btn" data-action="edit-profile" title="Alterar nome e saudação" aria-label="Alterar nome e saudação">
+          <button type="button" class="welcome-user-btn" data-action="edit-profile" title="Editar perfil e foto">
+            ${(state.userProfile && state.userProfile.photo)
+              ? `<img src="${esc(state.userProfile.photo)}" alt="" class="user-avatar-sm" />`
+              : `<span class="user-avatar-sm initials">${esc((name || 'JR').slice(0, 1).toUpperCase())}</span>`}
+            <p class="welcome-text"><span>${esc(greeting)},</span> ${esc(name)}</p>
+          </button>
+          <button type="button" class="welcome-edit-btn" data-action="edit-profile" title="Alterar nome, foto e saudação" aria-label="Alterar nome, foto e saudação">
             ${FinApp.UI_ICONS.edit}
           </button>
         </div>
@@ -1168,8 +1173,17 @@
           })()}
         </div>
 
-        <h3 class="section-subhead">Meus investimentos e objetivos (${investments.length})</h3>
-        ${investmentsHtml}
+        <div class="card card-compact">
+          <button type="button" class="cat-accordion-toggle" data-action="toggle-section" data-section="investments" aria-expanded="${!(state.collapsedSections && state.collapsedSections.investments)}">
+            <h2 class="card-title">Meus investimentos e objetivos <span class="cat-count-pill">${investments.length}</span></h2>
+            <span class="cat-chev">${(state.collapsedSections && state.collapsedSections.investments) ? '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>' : '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"/></svg>'}</span>
+          </button>
+          ${!(state.collapsedSections && state.collapsedSections.investments) ? `
+            <div style="display:flex;flex-direction:column;gap:10px;margin-top:10px">
+              ${investmentsHtml}
+            </div>
+          ` : ''}
+        </div>
 
         ${healthCardHtml}
 
@@ -1186,32 +1200,37 @@
           ${budgetsHtml}
         </div>
 
-        <div class="card">
-          <div class="card-header">
+        <div class="card card-compact">
+          <button type="button" class="cat-accordion-toggle" data-action="toggle-section" data-section="donut" aria-expanded="${!(state.collapsedSections && state.collapsedSections.donut)}">
             <h2 class="card-title">Distribuição dos gastos</h2>
-          </div>
-          ${totalExp > 0 ? `
-            <div class="donut-layout">
-              <div class="donut-svg-wrap">
-                ${renderDonutSvg(topSlices, totalExp)}
-                <div class="donut-center">
-                  <div class="donut-center-lbl">Total</div>
-                  <div class="donut-center-val">${FinApp.formatBRL(totalExp)}</div>
-                </div>
-              </div>
-              <div class="donut-legend">
-                ${topSlices.map((sl) => `
-                  <div class="donut-leg-row">
-                    <span class="donut-leg-left">
-                      <span class="cat-dot" style="background:${esc(sl.color)}"></span>
-                      <span>${esc(sl.name)}</span>
-                    </span>
-                    <strong>${Math.round((sl.value / totalExp) * 100)}%</strong>
+            <span class="cat-chev">${(state.collapsedSections && state.collapsedSections.donut) ? '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>' : '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"/></svg>'}</span>
+          </button>
+          ${!(state.collapsedSections && state.collapsedSections.donut) ? `
+            <div style="margin-top:12px">
+              ${totalExp > 0 ? `
+                <div class="donut-layout">
+                  <div class="donut-svg-wrap">
+                    ${renderDonutSvg(topSlices, totalExp)}
+                    <div class="donut-center">
+                      <div class="donut-center-lbl">Total</div>
+                      <div class="donut-center-val">${FinApp.formatBRL(totalExp)}</div>
+                    </div>
                   </div>
-                `).join('')}
-              </div>
+                  <div class="donut-legend">
+                    ${topSlices.map((sl) => `
+                      <div class="donut-leg-row">
+                        <span class="donut-leg-left">
+                          <span class="cat-dot" style="background:${esc(sl.color)}"></span>
+                          <span>${esc(sl.name)}</span>
+                        </span>
+                        <strong>${Math.round((sl.value / totalExp) * 100)}%</strong>
+                      </div>
+                    `).join('')}
+                  </div>
+                </div>
+              ` : `<p class="small-note">Lance despesas neste mês para ver o gráfico por categoria.</p>`}
             </div>
-          ` : `<p class="small-note">Lance despesas neste mês para ver o gráfico por categoria.</p>`}
+          ` : ''}
         </div>
       </div>
     `;
@@ -1435,8 +1454,15 @@
             ${user ? `<span class="cloud-status-pill compact"><span class="cloud-status-dot"></span>Nuvem</span>` : `<span class="cloud-status-pill compact" style="color:var(--text-muted)"><span class="cloud-status-dot off"></span>Local</span>`}
           </div>
           ${user ? `
-            <div class="account-compact-email">${esc(user.email)}</div>
-            <div class="account-compact-actions">
+            <div class="account-compact-row">
+              <button type="button" class="account-avatar-pick" data-action="edit-profile" title="Alterar foto de perfil">
+                ${(state.userProfile && state.userProfile.photo)
+                  ? `<img src="${esc(state.userProfile.photo)}" alt="" class="user-avatar-md" />`
+                  : `<span class="user-avatar-md initials">${esc((getGreetingInfo(state).name || 'JR').slice(0, 1).toUpperCase())}</span>`}
+              </button>
+              <div class="account-compact-email" style="margin:0">${esc(user.email)}</div>
+            </div>
+            <div class="account-compact-actions" style="margin-top:8px">
               <button class="acc-mini-btn" data-action="edit-profile">${FinApp.UI_ICONS.edit} Perfil</button>
               <button class="acc-mini-btn" data-action="sync-now">↻ Sincronizar</button>
               ${state.pendingLocalMigration ? `<button class="acc-mini-btn primary" data-action="migrate-local-to-cloud">↑ Enviar local</button>` : ''}
