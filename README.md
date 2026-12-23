@@ -1,4 +1,4 @@
-# RJ Control (PWA)
+# JR Finance (PWA)
 
 Aplicativo pessoal de finanças e reserva de emergência, feito em **HTML, CSS e JavaScript puros** (sem precisar de Node.js), com dados salvos **100% no seu celular/navegador** via `IndexedDB`.
 

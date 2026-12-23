@@ -1,7 +1,7 @@
 {
-  "name": "RJ Control",
-  "short_name": "RJ Control",
-  "description": "Controle financeiro pessoal, contas, cartões e metas — na nuvem e no seu celular.",
+  "name": "JR Finance",
+  "short_name": "JR Finance",
+  "description": "Gestão financeira pessoal, cartões, metas e patrimônio — na nuvem e no seu celular.",
   "lang": "pt-BR",
   "start_url": "./index.html",
   "scope": "./",

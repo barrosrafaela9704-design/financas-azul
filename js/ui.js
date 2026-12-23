@@ -1270,7 +1270,7 @@
 
         <div class="card">
           <div class="card-header">
-            <h2 class="card-title">Evolução do RJ Control</h2>
+            <h2 class="card-title">Evolução do JR Finance</h2>
           </div>
           <div class="roadmap-item">
             <span class="roadmap-badge done">Etapa 1</span>
