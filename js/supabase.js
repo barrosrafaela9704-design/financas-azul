@@ -5,6 +5,7 @@
   const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_I4mzLK_uaPBFptk0zQJsAA_tOLDEHpL';
   const SESSION_KEY = 'financas_azul_auth_session_v1';
   const LAST_USER_KEY = 'financas_azul_last_uid_v1';
+  const LAST_EMAIL_KEY = 'jr_finance_last_email_v1';
   const TABLE = 'user_records';
 
   let currentSession = null;
@@ -56,17 +57,29 @@
     } catch (_) {}
   }
 
+  function getLastEmail() {
+    try { return localStorage.getItem(LAST_EMAIL_KEY) || ''; } catch (_) { return ''; }
+  }
+
+  function setLastEmail(email) {
+    try {
+      if (email) localStorage.setItem(LAST_EMAIL_KEY, email);
+    } catch (_) {}
+  }
+
   function normalizeSession(payload) {
     if (!payload || !payload.access_token || !payload.user) return null;
     const nowSec = Math.floor(Date.now() / 1000);
     const expiresAt = payload.expires_at || (nowSec + (Number(payload.expires_in) || 3600));
+    const metaName = (payload.user.user_metadata && (payload.user.user_metadata.full_name || payload.user.user_metadata.name)) || '';
     return {
       access_token: payload.access_token,
       refresh_token: payload.refresh_token,
       expires_at: expiresAt,
       user: {
         id: payload.user.id,
-        email: payload.user.email
+        email: payload.user.email,
+        full_name: metaName
       }
     };
   }
@@ -87,7 +100,9 @@
     try { json = text ? JSON.parse(text) : {}; } catch (_) {}
     if (!res.ok) {
       const errMsg = json.error_description || json.msg || json.message || json.error || `Erro ${res.status}`;
-      throw new Error(translateError(errMsg));
+      const err = new Error(translateError(errMsg));
+      err.status = res.status;
+      throw err;
     }
     return json;
   }
@@ -103,38 +118,52 @@
         saveSession(next);
         return next;
       }
-    } catch (_) {
-      saveSession(null);
+    } catch (err) {
+      // NEVER log the user out on transient network/offline errors — only on explicit invalid token!
+      if (err && (err.status === 400 || err.status === 401)) {
+        saveSession(null);
+        return null;
+      }
+      return currentSession;
     }
-    return null;
+    return currentSession;
   }
 
   async function ensureValidSession() {
     if (!currentSession) loadStoredSession();
     if (!currentSession) return null;
     const nowSec = Math.floor(Date.now() / 1000);
-    if (currentSession.expires_at && currentSession.expires_at - nowSec < 60) {
+    // Refresh proactively when within 5 minutes of expiry so user never gets kicked out
+    if (currentSession.expires_at && currentSession.expires_at - nowSec < 300) {
       return await refreshSession();
     }
     return currentSession;
   }
 
   async function signIn(email, password) {
+    const cleanEmail = String(email || '').trim().toLowerCase();
     const json = await authRequest('/token?grant_type=password', {
-      email: String(email || '').trim().toLowerCase(),
+      email: cleanEmail,
       password: String(password || '')
     });
     const session = normalizeSession(json);
     if (!session) throw new Error('Não foi possível iniciar a sessão.');
+    setLastEmail(cleanEmail);
     saveSession(session);
     return session;
   }
 
-  async function signUp(email, password) {
-    const json = await authRequest('/signup', {
-      email: String(email || '').trim().toLowerCase(),
+  async function signUp(email, password, fullName) {
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const body = {
+      email: cleanEmail,
       password: String(password || '')
-    });
+    };
+    if (fullName && String(fullName).trim()) {
+      body.data = { full_name: String(fullName).trim() };
+    }
+    const json = await authRequest('/signup', body);
+    setLastEmail(cleanEmail);
     const session = normalizeSession(json);
     if (session) {
       saveSession(session);
@@ -258,6 +287,9 @@
     getSession: () => currentSession,
     getLastUserId,
     setLastUserId,
+    getLastEmail,
+    setLastEmail,
+    refreshSession,
     signIn,
     signUp,
     resetPassword,

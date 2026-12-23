@@ -13,6 +13,7 @@
     investments: [],
     budgets: {},
     user: null,
+    userProfile: { name: '', greeting: 'Bem-vinda' },
     offlineMode: false,
     pendingLocalMigration: null,
     filters: {
@@ -58,14 +59,15 @@
   }
 
   async function reloadData() {
-    const [transactions, categories, accounts, recurring, reserveConfig, investmentsRaw, budgets] = await Promise.all([
+    const [transactions, categories, accounts, recurring, reserveConfig, investmentsRaw, budgets, userProfile] = await Promise.all([
       FinApp.db.getAll('transactions'),
       FinApp.db.getAll('categories'),
       FinApp.db.getAll('accounts'),
       FinApp.db.getAll('recurring'),
       FinApp.db.getSetting('reserve-config', { targetAmount: 0, autoMonths: 6, initialBalance: 0 }),
       FinApp.db.getSetting('investments-config', null),
-      FinApp.db.getSetting('budgets-config', {})
+      FinApp.db.getSetting('budgets-config', {}),
+      FinApp.db.getSetting('user-profile', { name: '', greeting: 'Bem-vinda' })
     ]);
     state.transactions = transactions;
     state.categories = categories.sort((a, b) => (a.name || '').localeCompare(b.name || '', 'pt-BR'));
@@ -73,6 +75,7 @@
     state.recurring = recurring.sort((a, b) => (a.dayOfMonth || 1) - (b.dayOfMonth || 1));
     state.reserveConfig = reserveConfig || { targetAmount: 0, autoMonths: 6, initialBalance: 0 };
     state.budgets = budgets || {};
+    state.userProfile = userProfile || { name: '', greeting: 'Bem-vinda' };
 
     // Non-destructive one-time migration of the user's existing reserve balance into Investments list
     if (!Array.isArray(investmentsRaw)) {
@@ -118,23 +121,8 @@
 
     els.monthNav.hidden = !meta.showMonthNav;
     els.monthLabel.textContent = FinApp.formatMonthLabel(state.currentMonth);
-
-    const totals = FinApp.ui.calcMonthTotals(state.transactions, state.currentMonth);
-    if (totals.count > 0) {
-      els.monthStatusPill.hidden = false;
-      if (totals.projectedBalance > 0) {
-        els.monthStatusPill.textContent = 'Verde';
-        els.monthStatusPill.className = 'month-pill green';
-      } else if (totals.projectedBalance < 0) {
-        els.monthStatusPill.textContent = 'Vermelho';
-        els.monthStatusPill.className = 'month-pill red';
-      } else {
-        els.monthStatusPill.textContent = 'Zerado';
-        els.monthStatusPill.className = 'month-pill neutral';
-      }
-    } else {
-      els.monthStatusPill.hidden = true;
-    }
+    // Keep top month bar ultra-clean — month-end red/green status lives strictly on the Meses tab
+    if (els.monthStatusPill) els.monthStatusPill.hidden = true;
 
     els.navItems.forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.target === state.tab);
@@ -1212,30 +1200,72 @@
     if (screen) screen.hidden = true;
   }
 
+  function openProfileModal() {
+    const prof = state.userProfile || { name: '', greeting: 'Bem-vinda' };
+    openModal('Seu nome e saudação', `
+      <form class="form-stack" id="profile-form">
+        <div class="field">
+          <label for="prof-greeting">Saudação</label>
+          <select id="prof-greeting">
+            <option value="Bem-vinda" ${prof.greeting === 'Bem-vinda' ? 'selected' : ''}>Bem-vinda</option>
+            <option value="Bem-vindo" ${prof.greeting === 'Bem-vindo' ? 'selected' : ''}>Bem-vindo</option>
+            <option value="Olá" ${prof.greeting === 'Olá' ? 'selected' : ''}>Olá</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="prof-name">Nome exibido na tela inicial</label>
+          <input id="prof-name" required placeholder="Ex: Rafaela Barros" value="${esc(prof.name || (state.user && state.user.full_name) || '')}" />
+        </div>
+        <button type="submit" class="btn btn-primary btn-block">Salvar</button>
+      </form>
+    `);
+
+    document.getElementById('profile-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const next = {
+        greeting: document.getElementById('prof-greeting').value,
+        name: document.getElementById('prof-name').value.trim()
+      };
+      await FinApp.db.putSetting('user-profile', next);
+      state.userProfile = next;
+      closeModal();
+      render();
+      showToast('Saudação atualizada!');
+    });
+  }
+
   function updateAuthUI() {
     document.querySelectorAll('.auth-tab').forEach((t) => {
       t.classList.toggle('active', t.dataset.authMode === authMode);
     });
+    const nameField = document.getElementById('auth-name-field');
     const passField = document.getElementById('auth-password-field');
     const passInp = document.getElementById('auth-password');
+    const emailInp = document.getElementById('auth-email');
     const submitBtn = document.getElementById('auth-submit-btn');
     const forgotBtn = document.getElementById('auth-forgot-btn');
     const errEl = document.getElementById('auth-error');
     const okEl = document.getElementById('auth-success');
     if (errEl) errEl.hidden = true;
     if (okEl) okEl.hidden = true;
+    if (emailInp && !emailInp.value && FinApp.cloud && FinApp.cloud.getLastEmail) {
+      emailInp.value = FinApp.cloud.getLastEmail();
+    }
 
     if (authMode === 'login') {
+      if (nameField) nameField.hidden = true;
       if (passField) passField.hidden = false;
       if (passInp) { passInp.required = true; passInp.autocomplete = 'current-password'; }
       if (submitBtn) submitBtn.textContent = 'Entrar';
       if (forgotBtn) forgotBtn.hidden = false;
     } else if (authMode === 'signup') {
+      if (nameField) nameField.hidden = false;
       if (passField) passField.hidden = false;
       if (passInp) { passInp.required = true; passInp.autocomplete = 'new-password'; }
       if (submitBtn) submitBtn.textContent = 'Criar minha conta';
       if (forgotBtn) forgotBtn.hidden = true;
     } else {
+      if (nameField) nameField.hidden = true;
       if (passField) passField.hidden = true;
       if (passInp) passInp.required = false;
       if (submitBtn) submitBtn.textContent = 'Enviar link de recuperação';
@@ -1358,11 +1388,17 @@
           await enterCloudSession(session);
           showToast('Bem-vindo(a)!');
         } else if (authMode === 'signup') {
-          const result = await FinApp.cloud.signUp(email, password);
+          const fullName = (document.getElementById('auth-name').value || '').trim();
+          const result = await FinApp.cloud.signUp(email, password, fullName);
           if (result.needsConfirmation) {
             showAuthMsg('success', 'Conta criada! Verifique seu e-mail para confirmar o cadastro e depois clique em Entrar.');
           } else {
             await enterCloudSession(result.session);
+            if (fullName) {
+              await FinApp.db.putSetting('user-profile', { greeting: 'Bem-vindo', name: fullName });
+              state.userProfile = { greeting: 'Bem-vindo', name: fullName };
+              render();
+            }
             showToast('Conta criada e conectada!');
           }
         } else {
@@ -1585,6 +1621,8 @@
         } catch (err) {
           showToast((err && err.message) || 'Erro ao sincronizar.');
         }
+      } else if (action === 'edit-profile') {
+        openProfileModal();
       } else if (action === 'open-login') {
         showAuthScreen('login');
       } else if (action === 'logout') {
@@ -1630,13 +1668,60 @@
     }
   }
 
+  const APP_VERSION = '15';
+  const SEEN_VERSION_KEY = 'jr_finance_seen_version';
+
   function registerSW() {
-    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.protocol === 'http:')) {
-      navigator.serviceWorker.register('./sw.js').catch(() => {});
-    }
+    if (!('serviceWorker' in navigator) || (location.protocol !== 'https:' && location.protocol !== 'http:')) return;
+
+    let reloading = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (reloading) return;
+      reloading = true;
+      try { localStorage.setItem('jr_finance_just_updated', '1'); } catch (_) {}
+      window.location.reload();
+    });
+
+    navigator.serviceWorker.addEventListener('message', (event) => {
+      if (event.data && event.data.type === 'SW_UPDATED') {
+        showToast('App atualizado para a versão mais recente.');
+      }
+    });
+
+    navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
+      // Check immediately, whenever user returns to app, and every 15 minutes
+      const checkUpdate = () => reg.update().catch(() => {});
+      checkUpdate();
+      setInterval(checkUpdate, 15 * 60 * 1000);
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+          checkUpdate();
+          if (state.user && FinApp.cloud) {
+            FinApp.cloud.ensureValidSession().catch(() => {});
+          }
+        }
+      });
+    }).catch(() => {});
+  }
+
+  function notifyIfUpdated() {
+    try {
+      const justUpdated = localStorage.getItem('jr_finance_just_updated') === '1';
+      const seen = localStorage.getItem(SEEN_VERSION_KEY);
+      if (justUpdated || (seen && seen !== APP_VERSION)) {
+        localStorage.removeItem('jr_finance_just_updated');
+        showToast('App atualizado para a versão mais recente.');
+      }
+      localStorage.setItem(SEEN_VERSION_KEY, APP_VERSION);
+    } catch (_) {}
   }
 
   async function boot() {
+    // Request persistent storage so mobile browsers never wipe saved login/data
+    if (navigator.storage && navigator.storage.persist) {
+      navigator.storage.persist().catch(() => {});
+    }
+
     cacheElements();
     await FinApp.db.init();
     bindAuthEvents();
@@ -1649,6 +1734,10 @@
 
     if (session) {
       await enterCloudSession(session);
+      // Keep session refreshed proactively while app stays open
+      setInterval(() => {
+        if (state.user && FinApp.cloud) FinApp.cloud.ensureValidSession().catch(() => {});
+      }, 20 * 60 * 1000);
     } else if (offlinePref) {
       state.offlineMode = true;
       await reloadData();
@@ -1658,6 +1747,8 @@
       render();
       showAuthScreen('login');
     }
+
+    notifyIfUpdated();
   }
 
   document.addEventListener('DOMContentLoaded', boot);

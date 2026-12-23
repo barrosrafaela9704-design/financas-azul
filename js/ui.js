@@ -204,8 +204,25 @@
     `;
   }
 
+  function getGreetingInfo(state) {
+    const prof = state.userProfile || {};
+    const greeting = prof.greeting || 'Bem-vinda';
+    let name = (prof.name || '').trim();
+    if (!name && state.user) {
+      if (state.user.full_name) {
+        name = state.user.full_name.trim();
+      } else if (state.user.email) {
+        const local = state.user.email.split('@')[0] || '';
+        const parts = local.split(/[._-]+/).filter(Boolean);
+        // Capitalize neat fallback from email (e.g. "barros.rafaela" -> "Rafaela Barros" if surname first, or keep clean)
+        name = parts.map((p) => p.charAt(0).toUpperCase() + p.slice(1).toLowerCase()).join(' ');
+      }
+    }
+    return { greeting, name: name || 'você' };
+  }
+
   /* ======================================================================
-     Tab 1: Resumo (Azul)
+     Tab 1: Resumo (Azul-Marinho Sóbreo)
      ====================================================================== */
   function renderResumo(state) {
     const totals = calcMonthTotals(state.transactions, state.currentMonth);
@@ -213,29 +230,12 @@
       .filter((t) => t.date && t.date.startsWith(state.currentMonth))
       .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || 0) - (a.createdAt || 0));
 
-    let statusClass = 'status-neutral';
-    let badgeText = 'Sem movimento';
+    const { greeting, name } = getGreetingInfo(state);
     let heroNote = 'Conforme você marca contas como Pago, o saldo na conta e as saídas pagas atualizam na hora.';
     if (totals.count > 0) {
-      if (totals.projectedBalance < 0) {
-        statusClass = 'status-red';
-        badgeText = '● No vermelho';
-        heroNote = totals.pendingExpense > 0
-          ? `Já descontando ${FinApp.formatBRL(totals.paidExpense)} pagos. Ainda faltam ${FinApp.formatBRL(totals.pendingExpense)} a pagar.`
-          : `As saídas pagas passaram as entradas em ${FinApp.formatBRL(Math.abs(totals.projectedBalance))}.`;
-      } else if (totals.projectedBalance > 0) {
-        statusClass = 'status-green';
-        badgeText = '● No verde';
-        heroNote = totals.pendingExpense > 0
-          ? `Já descontando ${FinApp.formatBRL(totals.paidExpense)} pagos. Ainda faltam ${FinApp.formatBRL(totals.pendingExpense)} a pagar.`
-          : `Todas as contas deste mês já foram pagas!`;
-      } else {
-        statusClass = 'status-neutral';
-        badgeText = '● Zerado';
-        heroNote = totals.pendingExpense > 0
-          ? `Já descontando ${FinApp.formatBRL(totals.paidExpense)} pagos. Ainda faltam ${FinApp.formatBRL(totals.pendingExpense)} a pagar.`
-          : 'Entradas e saídas empataram exatamente neste mês.';
-      }
+      heroNote = totals.pendingExpense > 0
+        ? `Já descontando ${FinApp.formatBRL(totals.paidExpense)} pagos. Ainda faltam ${FinApp.formatBRL(totals.pendingExpense)} em aberto.`
+        : `Todas as contas lançadas neste mês já foram pagas.`;
     }
 
     // Category breakdown (expenses only)
@@ -303,20 +303,26 @@
         ${renderMigrationBanner(state)}
         ${renderDemoBanner(state)}
 
-        <div class="hero-card ${statusClass}">
+        <div class="welcome-row">
+          <p class="welcome-text"><span>${esc(greeting)},</span> ${esc(name)}</p>
+          <button type="button" class="welcome-edit-btn" data-action="edit-profile" title="Alterar nome e saudação" aria-label="Alterar nome e saudação">
+            ${FinApp.UI_ICONS.edit}
+          </button>
+        </div>
+
+        <div class="hero-card status-navy">
           <div class="hero-top">
-            <span class="hero-label">Saldo na conta agora (Entradas − Pagas)</span>
-            <span class="hero-badge">${badgeText}</span>
+            <span class="hero-label">Saldo na conta agora</span>
           </div>
           <div class="hero-amount">${FinApp.formatBRL(totals.availableBalance)}</div>
           <p class="hero-note">${esc(heroNote)}</p>
           <div class="hero-stats" style="grid-template-columns:repeat(3,1fr);gap:8px">
             <div class="hero-stat" style="padding:9px 10px">
-              <div class="hero-stat-label">↗ Entradas</div>
+              <div class="hero-stat-label">Entradas</div>
               <div class="hero-stat-value" style="font-size:0.9rem">${FinApp.formatBRL(totals.income)}</div>
             </div>
             <div class="hero-stat" style="padding:9px 10px">
-              <div class="hero-stat-label">✓ Já pago</div>
+              <div class="hero-stat-label">Já pago</div>
               <div class="hero-stat-value" style="font-size:0.9rem">${FinApp.formatBRL(totals.paidExpense)}</div>
             </div>
             <div class="hero-stat" style="padding:9px 10px">
@@ -325,8 +331,8 @@
             </div>
           </div>
           <div class="hero-subline">
-            <span>Falta pagar: <strong>${FinApp.formatBRL(totals.pendingExpense)}</strong></span>
-            <span>${totals.projectedBalance < 0 ? 'Vai faltar:' : 'Vai sobrar:'} <strong>${FinApp.formatBRL(totals.projectedBalance)}</strong></span>
+            <span>Em aberto: <strong>${FinApp.formatBRL(totals.pendingExpense)}</strong></span>
+            <span>Previsão: <strong>${FinApp.formatBRL(totals.projectedBalance)}</strong></span>
           </div>
         </div>
 
@@ -421,8 +427,10 @@
     });
 
     const filteredIn = filtered.filter((t) => t.type === 'income').reduce((s, t) => s + (Number(t.amount) || 0), 0);
-    const filteredOut = filtered.filter((t) => t.type === 'expense').reduce((s, t) => s + (Number(t.amount) || 0), 0);
-    const filteredNet = filteredIn - filteredOut;
+    const filteredPaid = filtered.filter((t) => t.type === 'expense' && t.paid).reduce((s, t) => s + (Number(t.amount) || 0), 0);
+    const filteredOpen = filtered.filter((t) => t.type === 'expense' && !t.paid).reduce((s, t) => s + (Number(t.amount) || 0), 0);
+    const filteredTotalMonth = filteredPaid + filteredOpen;
+    const filteredNet = filteredIn - filteredTotalMonth;
 
     const listHtml = filtered.length
       ? `<div class="tx-list">${filtered.map((t) => renderTxItem(state, t)).join('')}</div>`
@@ -467,19 +475,29 @@
           </div>
         </div>
 
-        <div class="card">
-          <div class="account-nums" style="padding-top:0;border-top:none">
+        <div class="extrato-summary-card">
+          <div class="extrato-sum-top">
+            <div class="extrato-kpi in">
+              <div class="extrato-kpi-label">Entradas</div>
+              <div class="extrato-kpi-val">${FinApp.formatBRL(filteredIn)}</div>
+            </div>
+            <div class="extrato-kpi open">
+              <div class="extrato-kpi-label">Em aberto</div>
+              <div class="extrato-kpi-val">${FinApp.formatBRL(filteredOpen)}</div>
+            </div>
+          </div>
+          <div class="extrato-sum-bottom">
             <div>
-              <div class="acc-stat-label">Entradas</div>
-              <div class="acc-stat-val text-green">${FinApp.formatBRL(filteredIn)}</div>
+              <div class="extrato-mini-lbl">Já pago</div>
+              <div class="extrato-mini-val">${FinApp.formatBRL(filteredPaid)}</div>
             </div>
             <div>
-              <div class="acc-stat-label">Saídas</div>
-              <div class="acc-stat-val text-red">${FinApp.formatBRL(filteredOut)}</div>
+              <div class="extrato-mini-lbl">Total do mês</div>
+              <div class="extrato-mini-val">${FinApp.formatBRL(filteredTotalMonth)}</div>
             </div>
             <div>
-              <div class="acc-stat-label">Resultado</div>
-              <div class="acc-stat-val ${filteredNet > 0 ? 'text-green' : filteredNet < 0 ? 'text-red' : ''}">
+              <div class="extrato-mini-lbl">Resultado</div>
+              <div class="extrato-mini-val ${filteredNet > 0 ? 'text-green' : filteredNet < 0 ? 'text-red' : ''}">
                 ${FinApp.formatBRL(filteredNet, true)}
               </div>
             </div>
@@ -1160,6 +1178,13 @@
               <span class="small-note">Seus dados sincronizam automaticamente entre celular e computador.</span>
             </div>
             <div class="settings-group-list">
+              <button class="setting-btn" data-action="edit-profile">
+                <div>
+                  Nome e saudação
+                  <small>Exibido na tela inicial (ex.: ${esc(getGreetingInfo(state).greeting)}, ${esc(getGreetingInfo(state).name)})</small>
+                </div>
+                <span>${FinApp.UI_ICONS.edit}</span>
+              </button>
               <button class="setting-btn" data-action="sync-now">
                 <div>
                   Sincronizar agora

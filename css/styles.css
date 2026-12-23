@@ -2300,6 +2300,109 @@ button {
 }
 .cloud-status-dot.off { background: var(--text-soft); }
 
+/* Executive Welcome Row (Resumo) */
+.welcome-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 2px 4px 0;
+}
+.welcome-text {
+  margin: 0;
+  font-size: 1.02rem;
+  font-weight: 700;
+  color: var(--text);
+  letter-spacing: -0.02em;
+}
+.welcome-text span {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+.welcome-edit-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  color: var(--text-soft);
+  flex-shrink: 0;
+}
+.welcome-edit-btn:hover {
+  background: var(--surface-soft);
+  color: var(--tab-resumo);
+}
+
+/* Signature Calm Deep Navy Hero Card (Resumo) */
+.hero-card.status-navy {
+  background: linear-gradient(135deg, #0F2544 0%, #1B3B6F 100%);
+}
+
+/* High-Standard Extrato Summary Panel */
+.extrato-summary-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 15px 16px;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.extrato-sum-top {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.extrato-kpi {
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  padding: 10px 12px;
+}
+.extrato-kpi.in {
+  background: var(--green-soft);
+  border-color: rgba(5, 150, 105, 0.16);
+}
+.extrato-kpi.open {
+  background: #F4F6FA;
+  border-color: rgba(15, 37, 68, 0.12);
+}
+.extrato-kpi-label {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+.extrato-kpi-val {
+  margin-top: 3px;
+  font-size: 1.08rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+.extrato-kpi.in .extrato-kpi-val { color: var(--green-dark); }
+.extrato-sum-bottom {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.extrato-mini-lbl {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--text-soft);
+}
+.extrato-mini-val {
+  margin-top: 2px;
+  font-size: 0.87rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
 /* Larger screens */
 @media (min-width: 600px) {
   .modal-backdrop { align-items: center; padding: 20px; }
