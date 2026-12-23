@@ -1122,25 +1122,50 @@
         ${renderMigrationBanner(state)}
         ${renderDemoBanner(state)}
 
-        <div class="reserve-hero">
-          <div class="reserve-top">
-            <div class="ring-wrap">
-              <svg viewBox="0 0 ${rSize} ${rSize}" width="${rSize}" height="${rSize}">
-                <circle cx="${rSize / 2}" cy="${rSize / 2}" r="${rRad}" fill="none" stroke="#E2E8F0" stroke-width="${rStroke}" />
-                <circle cx="${rSize / 2}" cy="${rSize / 2}" r="${rRad}" fill="none" stroke="#9A7519" stroke-width="${rStroke}" stroke-linecap="round" stroke-dasharray="${rDash} ${rCirc}" />
-              </svg>
-              <span class="ring-pct">${totalPct}%</span>
-            </div>
-            <div class="reserve-info">
-              <div class="reserve-label">Total em investimentos e metas</div>
-              <div class="reserve-amount">${FinApp.formatBRL(totalSaved)}</div>
-              <div class="reserve-meta-sub">
-                ${totalTarget > 0 ? `Meta total: ${FinApp.formatBRL(totalTarget)} · ${totalMissing > 0 ? `Faltam ${FinApp.formatBRL(totalMissing)}` : 'Metas alcançadas!'}` : `${investments.length} ${investments.length === 1 ? 'objetivo ativo' : 'objetivos ativos'}`}
-              </div>
-            </div>
-          </div>
-          ${suggested6m > 0 ? `<div class="reserve-hint">Dica: pelos seus gastos fixos (<span class="money-mask">${FinApp.formatBRL(fixedMonthly)}/mês</span>), uma reserva de 6 meses equivale a <strong>${FinApp.formatBRL(suggested6m)}</strong>.</div>` : ''}
-          <button class="btn btn-primary btn-block" data-action="new-inv">＋ Novo investimento ou meta</button>
+        <div class="reserve-hero reserve-hero-compact">
+          ${(() => {
+            const rCollapsed = Boolean(state.collapsedSections && state.collapsedSections.reserveHero);
+            const miniSize = 50, miniStroke = 5.5, miniRad = (miniSize - miniStroke) / 2, miniCirc = 2 * Math.PI * miniRad, miniDash = (totalPct / 100) * miniCirc;
+            const chev = rCollapsed
+              ? '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>'
+              : '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"/></svg>';
+            return `
+              <button type="button" class="reserve-compact-head" data-action="toggle-section" data-section="reserveHero" aria-expanded="${!rCollapsed}">
+                <div class="ring-wrap ring-mini">
+                  <svg viewBox="0 0 ${miniSize} ${miniSize}" width="${miniSize}" height="${miniSize}">
+                    <circle cx="${miniSize / 2}" cy="${miniSize / 2}" r="${miniRad}" fill="none" stroke="#E2E8F0" stroke-width="${miniStroke}" />
+                    <circle cx="${miniSize / 2}" cy="${miniSize / 2}" r="${miniRad}" fill="none" stroke="#9A7519" stroke-width="${miniStroke}" stroke-linecap="round" stroke-dasharray="${miniDash} ${miniCirc}" />
+                  </svg>
+                  <span class="ring-pct mini">${totalPct}%</span>
+                </div>
+                <div class="reserve-compact-info">
+                  <div class="reserve-label">Total em investimentos e metas</div>
+                  <div class="reserve-amount compact">${FinApp.formatBRL(totalSaved)}</div>
+                </div>
+                <span class="cat-chev">${chev}</span>
+              </button>
+              ${!rCollapsed ? `
+                <div class="reserve-compact-body">
+                  <div class="reserve-stats-strip">
+                    <div class="reserve-stat-cell">
+                      <span>Meta total</span>
+                      <strong class="money-mask">${totalTarget > 0 ? FinApp.formatBRL(totalTarget) : 'Livre'}</strong>
+                    </div>
+                    <div class="reserve-stat-cell">
+                      <span>Faltam</span>
+                      <strong class="money-mask">${totalTarget > 0 ? (totalMissing > 0 ? FinApp.formatBRL(totalMissing) : 'Alcançada!') : '—'}</strong>
+                    </div>
+                    <div class="reserve-stat-cell">
+                      <span>Progresso</span>
+                      <strong>${totalPct}%</strong>
+                    </div>
+                  </div>
+                  ${suggested6m > 0 ? `<div class="reserve-hint">Dica: pelos seus gastos fixos (<span class="money-mask">${FinApp.formatBRL(fixedMonthly)}/mês</span>), uma reserva de 6 meses equivale a <strong>${FinApp.formatBRL(suggested6m)}</strong>.</div>` : ''}
+                  <button class="btn btn-primary btn-sm btn-block" data-action="new-inv">＋ Novo investimento ou meta</button>
+                </div>
+              ` : ''}
+            `;
+          })()}
         </div>
 
         <h3 class="section-subhead">Meus investimentos e objetivos (${investments.length})</h3>
