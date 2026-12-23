@@ -2,16 +2,19 @@
   const FinApp = (window.FinApp = window.FinApp || {});
   const esc = FinApp.escapeHtml;
 
+  const SUPABASE_URL = 'https://jiqtxmlkfaqsnjfevmzm.supabase.co';
+  const SUPABASE_KEY = 'sb_publishable_I4mzLK_uaPBFptk0zQJsAA_tOLDEHpL';
+
   const SPARKLE_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 1.9 5.3L19.2 10l-5.3 1.8L12 17l-1.9-5.2L4.8 10l5.3-1.7Z"/><path d="M19 3v3"/><path d="M20.5 4.5h-3"/></svg>';
   const SEND_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13"/><path d="m22 2-7 20-4-9-9-4Z"/></svg>';
 
-  const SUGGESTIONS = [
-    'Como está meu mês?',
-    'Onde gasto mais?',
-    'Minhas faturas',
-    'Minha reserva',
-    'Dica para economizar',
-    'Regra 50-30-20'
+  const DEFAULT_SUGGESTIONS = [
+    'Analise minhas finanças',
+    'Onde cortar gastos?',
+    'Fechei no vermelho?',
+    'Comparar com mês passado',
+    'Minhas faturas e parcelas',
+    'Como montar minha reserva'
   ];
 
   function norm(s) {
@@ -22,24 +25,50 @@
       .trim();
   }
 
-  function buildReply(question, state) {
-    const q = norm(question);
-    const t = FinApp.ui.calcMonthTotals(state.transactions, state.currentMonth);
-    const monthName = FinApp.formatMonthLabel(state.currentMonth);
-    const brl = (v) => FinApp.formatBRL(v);
+  function brl(v) {
+    return FinApp.formatBRL(v);
+  }
 
-    const monthTxs = state.transactions.filter((tx) => tx.date && tx.date.startsWith(state.currentMonth));
+  function buildFinancialSnapshot(state) {
+    const mk = state.currentMonth;
+    const prevMk = FinApp.shiftMonth(mk, -1);
+    const t = FinApp.ui.calcMonthTotals(state.transactions, mk);
+    const prev = FinApp.ui.calcMonthTotals(state.transactions, prevMk);
+    const monthName = FinApp.formatMonthLabel(mk);
+    const prevMonthName = FinApp.formatMonthLabel(prevMk);
+
+    const findCat = (id) => state.categories.find((c) => c.id === id) || { id: 'other', name: 'Outros', type: 'expense' };
+    const monthTxs = state.transactions.filter((tx) => tx.date && tx.date.startsWith(mk));
+    const prevTxs = state.transactions.filter((tx) => tx.date && tx.date.startsWith(prevMk));
+
     const expByCat = new Map();
     for (const tx of monthTxs) {
       if (tx.type !== 'expense') continue;
       expByCat.set(tx.categoryId, (expByCat.get(tx.categoryId) || 0) + (Number(tx.amount) || 0));
     }
+    const prevExpByCat = new Map();
+    for (const tx of prevTxs) {
+      if (tx.type !== 'expense') continue;
+      prevExpByCat.set(tx.categoryId, (prevExpByCat.get(tx.categoryId) || 0) + (Number(tx.amount) || 0));
+    }
+
     const sortedCats = Array.from(expByCat.entries())
       .map(([id, val]) => ({
-        cat: state.categories.find((c) => c.id === id) || { name: 'Outros' },
-        val
+        id,
+        cat: findCat(id),
+        val,
+        prevVal: prevExpByCat.get(id) || 0,
+        limit: Number((state.budgets || {})[id]) || 0
       }))
       .sort((a, b) => b.val - a.val);
+
+    const biggestExpenses = monthTxs
+      .filter((tx) => tx.type === 'expense')
+      .sort((a, b) => (Number(b.amount) || 0) - (Number(a.amount) || 0))
+      .slice(0, 5);
+
+    const overBudgets = sortedCats.filter((c) => c.limit > 0 && c.val > c.limit);
+    const warnBudgets = sortedCats.filter((c) => c.limit > 0 && c.val >= c.limit * 0.8 && c.val <= c.limit);
 
     const investments = state.investments || [];
     const totalSaved = investments.reduce((s, i) => s + (Number(i.currentAmount) || 0), 0);
@@ -48,163 +77,308 @@
       .filter((r) => r.active !== false && r.type === 'expense')
       .reduce((s, r) => s + (Number(r.amount) || 0), 0);
 
-    // 1. Specific category lookup ("quanto gastei com mercado / energia / internet...")
-    const matchedCat = state.categories.find((c) => {
-      const cname = norm(c.name);
-      const tokens = cname.split(/[\s/]+/).filter((w) => w.length >= 4);
-      return q.includes(cname) || tokens.some((tok) => q.includes(tok));
-    });
-    if (matchedCat && /quanto|gast|gastei|valor|total|categoria|paguei/.test(q)) {
-      const catTxs = monthTxs.filter((tx) => tx.categoryId === matchedCat.id);
-      const catTotal = catTxs.reduce((s, tx) => s + (Number(tx.amount) || 0), 0);
-      const lim = Number((state.budgets || {})[matchedCat.id]) || 0;
-      if (!catTxs.length) {
-        return `Não encontrei lançamentos em **${matchedCat.name}** neste mês (${monthName}).`;
-      }
-      let extra = '';
-      if (lim > 0) {
-        const pct = Math.round((catTotal / lim) * 100);
-        extra = `\nOrçamento definido: ${brl(lim)} (${pct}% usado${pct > 100 ? ' — acima do limite!' : ''}).`;
-      }
-      return `Em **${matchedCat.name}** (${monthName}), você registrou **${catTxs.length} ${catTxs.length === 1 ? 'lançamento' : 'lançamentos'}** somando **${brl(catTotal)}**.${extra}`;
-    }
-
-    // 2. Month overview
-    if (/como esta|resumo|meu mes|situacao|fechamento|saldo|sobrou|falta/.test(q)) {
-      if (t.count === 0) {
-        return `Ainda não há lançamentos em **${monthName}**. Comece registrando seu salário e contas fixas para eu analisar seu mês com precisão.`;
-      }
-      const status = t.projectedBalance >= 0
-        ? `A previsão é fechar no **verde** com **${brl(t.projectedBalance)}**.`
-        : `Atenção: a previsão atual fecha no **vermelho** em **${brl(t.projectedBalance)}**. Priorize reduzir gastos variáveis ou revisar pendências.`;
-      return `Resumo de **${monthName}**:\n• Entradas: **${brl(t.income)}** (Salário: ${brl(t.salary)} | Extra: ${brl(t.extras)})\n• Pago: **${brl(t.paidExpense)}**\n• Em aberto: **${brl(t.pendingExpense)}**\n• Saldo na conta: **${brl(t.availableBalance)}**\n\n${status}`;
-    }
-
-    // 3. Biggest spending categories
-    if (/onde gasto|mais gast|maiores gast|vilao|categoria/.test(q)) {
-      if (!sortedCats.length) {
-        return `Não há saídas lançadas em **${monthName}** ainda.`;
-      }
-      const top = sortedCats.slice(0, 4).map((x, i) => {
-        const pct = t.expense > 0 ? Math.round((x.val / t.expense) * 100) : 0;
-        return `${i + 1}. **${x.cat.name}**: ${brl(x.val)} (${pct}%)`;
-      }).join('\n');
-      return `Seus maiores gastos em **${monthName}** são:\n${top}\n\nDica: definir um teto mensal na aba **Metas** para os 2 primeiros itens costuma gerar a maior economia.`;
-    }
-
-    // 4. Credit cards / invoices / installments / loans
-    if (/fatura|cartao|credito|parcela|emprestimo|divida/.test(q)) {
-      const cards = state.accounts.filter((a) => a.kind === 'credit' || a.kind === 'loan');
-      const lines = cards.map((acc) => {
+    const cardsSummary = state.accounts
+      .filter((a) => a.kind === 'credit' || a.kind === 'loan')
+      .map((acc) => {
         const monthSum = monthTxs
           .filter((tx) => tx.accountId === acc.id && tx.type === 'expense')
           .reduce((s, tx) => s + (Number(tx.amount) || 0), 0);
         const futSum = state.transactions
-          .filter((tx) => tx.accountId === acc.id && tx.type === 'expense' && tx.date && tx.date.slice(0, 7) >= state.currentMonth)
+          .filter((tx) => tx.accountId === acc.id && tx.type === 'expense' && tx.date && tx.date.slice(0, 7) >= mk)
           .reduce((s, tx) => s + (Number(tx.amount) || 0), 0);
-        if (monthSum <= 0 && futSum <= 0) return null;
-        return `• **${acc.name}**: ${brl(monthSum)} neste mês (total a vencer: ${brl(futSum)})`;
-      }).filter(Boolean);
+        const limit = Number(acc.limit) || 0;
+        return { acc, monthSum, futSum, limit, usedPct: limit > 0 ? Math.round((futSum / limit) * 100) : 0 };
+      })
+      .filter((c) => c.monthSum > 0 || c.futSum > 0);
 
-      if (/sair|quitar|rotativo|pagar divida/.test(q)) {
-        return `Para sair das dívidas com menos juros:\n1. **Pare de usar o crédito** para gastos do dia a dia até equilibrar o mês.\n2. **Nunca pague só o mínimo** da fatura (juros rotativos são altíssimos).\n3. **Método avalanche**: ataque primeiro a dívida com maior taxa de juros.\n4. Use qualquer renda extra para amortizar parcelas.\n${lines.length ? `\nSuas faturas/empréstimo ativos:\n${lines.join('\n')}` : ''}`;
+    // Essential vs variable heuristic for smarter cut recommendations
+    const essentialRe = /aluguel|moradia|energia|luz|agua|gas|internet|celular|saude|farmacia|emprestimo|educacao|escola|condominio|servicos gerais/;
+    const variableCats = sortedCats.filter((c) => !essentialRe.test(norm(c.cat.name)) && !/reserva|poupanca|investimento/.test(norm(c.cat.name)));
+
+    return {
+      mk, prevMk, monthName, prevMonthName, t, prev,
+      monthTxs, sortedCats, variableCats, biggestExpenses,
+      overBudgets, warnBudgets, investments, totalSaved, totalTarget,
+      fixedMonthly, cardsSummary, findCat
+    };
+  }
+
+  function buildProactiveGreeting(snap, firstName) {
+    const hello = firstName ? `Olá, **${firstName}**!` : 'Olá!';
+    if (snap.t.count === 0) {
+      return {
+        text: `${hello} Sou o **JR Consultor**, sua consultoria financeira personalizada. Ainda não encontrei lançamentos em **${snap.monthName}** — assim que você registrar suas contas, faço uma análise completa para você.`,
+        chips: ['Regra 50-30-20', 'Como montar minha reserva', 'Dica para economizar']
+      };
+    }
+
+    const alerts = [];
+    if (snap.t.projectedBalance < 0) {
+      alerts.push(`⚠️ Em **${snap.monthName}**, sua previsão está no **vermelho** em **${brl(snap.t.projectedBalance)}**.`);
+    } else if (snap.t.income > 0 && snap.t.projectedBalance > 0) {
+      alerts.push(`✅ Sua previsão de **${snap.monthName}** está no **verde** com **${brl(snap.t.projectedBalance)}** livres.`);
+    }
+    if (snap.overBudgets.length) {
+      alerts.push(`🚨 **${snap.overBudgets.length}** categoria(s) passaram do limite: **${snap.overBudgets.map((b) => b.cat.name).join(', ')}**.`);
+    } else if (snap.t.pendingExpense > 0) {
+      alerts.push(`📌 Há **${brl(snap.t.pendingExpense)}** em contas em aberto.`);
+    }
+
+    const chips = snap.t.projectedBalance < 0
+      ? ['Onde cortar gastos?', 'Analise minhas finanças', 'Minhas faturas e parcelas', 'Plano com R$ 10/semana']
+      : DEFAULT_SUGGESTIONS;
+
+    return {
+      text: `${hello} Analisei seu mês agora:\n${alerts.join('\n')}\n\nComo posso te ajudar hoje?`,
+      chips
+    };
+  }
+
+  function buildContextForLLM(snap) {
+    const lines = [
+      `Mês analisado: ${snap.monthName} (${snap.mk})`,
+      `Entradas: ${brl(snap.t.income)} (Salário: ${brl(snap.t.salary)}, Renda extra: ${brl(snap.t.extras)})`,
+      `Saídas pagas: ${brl(snap.t.paidExpense)} | Em aberto: ${brl(snap.t.pendingExpense)} | Total saídas: ${brl(snap.t.expense)}`,
+      `Saldo na conta: ${brl(snap.t.availableBalance)} | Previsão de fechamento: ${brl(snap.t.projectedBalance)}`,
+      `Mês anterior (${snap.prevMonthName}): entradas ${brl(snap.prev.income)}, saídas ${brl(snap.prev.expense)}, saldo ${brl(snap.prev.projectedBalance)}`,
+      `Total guardado em reserva/metas: ${brl(snap.totalSaved)} (meta total: ${brl(snap.totalTarget)})`,
+      `Gastos fixos mensais cadastrados: ${brl(snap.fixedMonthly)}`
+    ];
+    if (snap.sortedCats.length) {
+      lines.push('Categorias de saída no mês: ' + snap.sortedCats.slice(0, 10).map((c) => `${c.cat.name}: ${brl(c.val)}${c.limit ? ` (limite ${brl(c.limit)})` : ''}`).join(' | '));
+    }
+    if (snap.biggestExpenses.length) {
+      lines.push('Maiores gastos individuais: ' + snap.biggestExpenses.map((tx) => `${tx.description || snap.findCat(tx.categoryId).name} (${brl(tx.amount)})`).join(' | '));
+    }
+    if (snap.cardsSummary.length) {
+      lines.push('Cartões/empréstimos: ' + snap.cardsSummary.map((c) => `${c.acc.name}: mês ${brl(c.monthSum)}, a vencer ${brl(c.futSum)}${c.limit ? `, limite usado ${c.usedPct}%` : ''}`).join(' | '));
+    }
+    return lines.join('\n');
+  }
+
+  function buildLocalReply(question, state, ctx) {
+    const q = norm(question);
+    const snap = buildFinancialSnapshot(state);
+    const { t, prev, monthName, prevMonthName } = snap;
+
+    // 1. Specific description / merchant / category search ("quanto gastei na farmácia / uber / ifood / salão")
+    if (/quanto|gast|gastei|paguei|total|valor|foi|dei/.test(q) && !/onde cortar|analise|resumo|meu mes|fatura|reserva|salario/.test(q)) {
+      const stopWords = new Set(['quanto', 'gastei', 'gasto', 'gastos', 'paguei', 'pago', 'total', 'valor', 'com', 'para', 'por', 'uma', 'uns', 'que', 'meu', 'minha', 'esse', 'este', 'neste', 'mes', 'foi', 'nos', 'nas', 'dos', 'das', 'tem', 'tenho', 'aqui', 'app']);
+      const words = q.replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter((w) => w.length >= 3 && !stopWords.has(w));
+      if (words.length) {
+        const matchedCat = state.categories.find((c) => {
+          const cn = norm(c.name);
+          return words.some((w) => cn.includes(w));
+        });
+        const matchedTxs = snap.monthTxs.filter((tx) => {
+          const desc = norm(tx.description || '');
+          const cn = norm(snap.findCat(tx.categoryId).name);
+          return words.some((w) => desc.includes(w) || cn.includes(w));
+        });
+        if (matchedTxs.length) {
+          const sum = matchedTxs.reduce((s, tx) => s + (Number(tx.amount) || 0), 0);
+          const list = matchedTxs.slice(0, 5).map((tx) => `• ${tx.description || snap.findCat(tx.categoryId).name}: **${brl(tx.amount)}** (${FinApp.formatDayMonth(tx.date)})`).join('\n');
+          ctx.lastTopic = 'category';
+          return {
+            text: `Encontrei **${matchedTxs.length} ${matchedTxs.length === 1 ? 'lançamento' : 'lançamentos'}** somando **${brl(sum)}** em **${monthName}**:\n${list}${matchedTxs.length > 5 ? `\n...e mais ${matchedTxs.length - 5}.` : ''}`,
+            chips: ['Onde cortar gastos?', 'Analise minhas finanças', 'Comparar com mês passado']
+          };
+        }
+        if (matchedCat) {
+          return {
+            text: `Não encontrei gastos registrados em **${matchedCat.name}** em **${monthName}**.`,
+            chips: ['Onde cortar gastos?', 'Analise minhas finanças']
+          };
+        }
+      }
+    }
+
+    // 2. Full financial diagnosis / Cut plan ("fechei no vermelho", "onde cortar", "analise minhas finanças")
+    if (/vermelho|cortar|corte|analis|diagnostic|como poupar|economiz|sobrou|salvar|plano|me ajuda|ajude|detalha/.test(q) || (ctx.lastTopic === 'diagnosis' && /^(sim|claro|pode|quero|detalha)/.test(q))) {
+      ctx.lastTopic = 'diagnosis';
+      if (t.count === 0) {
+        return {
+          text: `Ainda não há lançamentos em **${monthName}** para analisar. Cadastre seu salário e suas contas para eu mapear exatamente onde economizar.`,
+          chips: ['Regra 50-30-20', 'Como montar minha reserva']
+        };
+      }
+
+      const parts = [];
+      const pctUsed = t.income > 0 ? Math.round((t.expense / t.income) * 100) : 0;
+      if (t.projectedBalance < 0) {
+        const gap = Math.abs(t.projectedBalance);
+        parts.push(`**1. Diagnóstico de ${monthName}**\nVocê está fechando no **vermelho em ${brl(gap)}** (${t.income > 0 ? `saídas em **${pctUsed}%** das entradas` : 'sem entradas registradas neste mês'}).`);
+      } else {
+        parts.push(`**1. Diagnóstico de ${monthName}**\nSeu mês está no **verde** com previsão de **+${brl(t.projectedBalance)}** (${t.income > 0 ? `saídas em **${pctUsed}%** das entradas` : ''}).`);
+      }
+
+      if (snap.sortedCats.length) {
+        const top3 = snap.sortedCats.slice(0, 3).map((c, i) => {
+          const pct = t.expense > 0 ? Math.round((c.val / t.expense) * 100) : 0;
+          const diff = c.prevVal > 0 ? ` (${c.val > c.prevVal ? `↑ ${brl(c.val - c.prevVal)} vs mês ant.` : `↓ ${brl(c.prevVal - c.val)}`})` : '';
+          return `${i + 1}. **${c.cat.name}**: ${brl(c.val)} (${pct}%)${diff}`;
+        }).join('\n');
+        parts.push(`**2. Maiores pesos do mês**\n${top3}`);
+      }
+
+      if (snap.overBudgets.length || snap.warnBudgets.length) {
+        const bl = [];
+        snap.overBudgets.forEach((b) => bl.push(`• 🚨 **${b.cat.name}**: gastou ${brl(b.val)} de ${brl(b.limit)}`));
+        snap.warnBudgets.forEach((b) => bl.push(`• ⚠️ **${b.cat.name}**: ${Math.round((b.val / b.limit) * 100)}% do limite`));
+        parts.push(`**3. Alertas de orçamento**\n${bl.join('\n')}`);
+      }
+
+      // Actionable concrete cut plan
+      const cutSource = snap.variableCats.length ? snap.variableCats : snap.sortedCats;
+      const topVar = cutSource.slice(0, 3);
+      if (topVar.length) {
+        const cutPct = t.projectedBalance < 0 ? 0.25 : 0.15;
+        let totalPotential = 0;
+        const cutLines = topVar.map((c) => {
+          const saving = Math.round(c.val * cutPct * 100) / 100;
+          totalPotential += saving;
+          return `• **${c.cat.name}**: reduzir ${Math.round(cutPct * 100)}% economiza **${brl(saving)}**`;
+        }).join('\n');
+        parts.push(`**Plano prático de economia**\n${cutLines}\n➡️ Economia estimada: **${brl(totalPotential)}/mês**${t.projectedBalance < 0 ? (totalPotential >= Math.abs(t.projectedBalance) ? ' — **já zera o vermelho!**' : ` (cobre ${Math.round((totalPotential / Math.abs(t.projectedBalance)) * 100)}% do déficit; combine com renda extra ou pausa no cartão).`) : ' — ideal para reforçar sua reserva!'}`);
+      }
+
+      return {
+        text: parts.join('\n\n'),
+        chips: ['Comparar com mês passado', 'Minhas faturas e parcelas', 'Plano com R$ 10/semana', 'Como quitar dívidas?']
+      };
+    }
+
+    // 3. Month-over-month comparison
+    if (/compar|mes passado|anterior|subiu|aumentou|caiu|diminuiu|evolu/.test(q)) {
+      if (prev.count === 0) {
+        return {
+          text: `Ainda não há lançamentos em **${prevMonthName}** para comparar com **${monthName}**.`,
+          chips: ['Analise minhas finanças', 'Minhas faturas e parcelas']
+        };
+      }
+      const diffExp = t.expense - prev.expense;
+      const diffInc = t.income - prev.income;
+      const pctExp = prev.expense > 0 ? Math.round((diffExp / prev.expense) * 100) : 0;
+      const rises = snap.sortedCats
+        .filter((c) => c.prevVal > 0 && c.val > c.prevVal)
+        .sort((a, b) => (b.val - b.prevVal) - (a.val - a.prevVal))
+        .slice(0, 3);
+      return {
+        text: `**${prevMonthName} × ${monthName}**\n• Entradas: ${brl(prev.income)} → **${brl(t.income)}** (${diffInc >= 0 ? `+${brl(diffInc)}` : brl(diffInc)})\n• Saídas: ${brl(prev.expense)} → **${brl(t.expense)}** (${diffExp >= 0 ? `+${brl(diffExp)} / +${pctExp}%` : `${brl(diffExp)} / ${pctExp}%`})\n• Resultado: ${brl(prev.projectedBalance, true)} → **${brl(t.projectedBalance, true)}**${rises.length ? `\n\n**Onde mais subiu:**\n${rises.map((c) => `• ${c.cat.name}: +${brl(c.val - c.prevVal)}`).join('\n')}` : ''}`,
+        chips: ['Onde cortar gastos?', 'Analise minhas finanças']
+      };
+    }
+
+    // 4. Cards, invoices, loans & debt payoff
+    if (/fatura|cartao|credito|parcela|emprestimo|divida|juros|rotativo|quitar/.test(q)) {
+      const lines = snap.cardsSummary.map((c) => `• **${c.acc.name}**: ${brl(c.monthSum)} neste mês | a vencer: **${brl(c.futSum)}**${c.limit ? ` (${c.usedPct}% do limite)` : ''}`);
+      if (/quitar|sair|rotativo|divida/.test(q)) {
+        return {
+          text: `**Estratégia para sair das dívidas:**\n1. Congele gastos novos no crédito até voltar ao verde.\n2. **Nunca pague só o mínimo** (o rotativo dobra rápido).\n3. Ataque primeiro a dívida com maior taxa de juros.\n4. Direcione qualquer renda extra ou corte para abater parcelas.\n${lines.length ? `\n**Seus cartões/empréstimo ativos:**\n${lines.join('\n')}` : ''}`,
+          chips: ['Onde cortar gastos?', 'Analise minhas finanças']
+        };
       }
       if (!lines.length) {
-        return `Você não tem faturas ou parcelas em aberto registradas a partir de **${monthName}**.`;
+        return {
+          text: `Você não tem faturas ou parcelas registradas a partir de **${monthName}**.`,
+          chips: ['Analise minhas finanças', 'Como montar minha reserva']
+        };
       }
-      return `Situação de cartões e empréstimos em **${monthName}**:\n${lines.join('\n')}\n\nPara editar ou excluir parcelas diretamente, abra a aba **Contas**.`;
+      return {
+        text: `**Cartões e empréstimo (${monthName}):**\n${lines.join('\n')}\n\nNa aba **Contas**, você pode selecionar vários itens para editar, parcelar ou apagar de uma vez.`,
+        chips: ['Como quitar dívidas?', 'Onde cortar gastos?']
+      };
     }
 
-    // 5. Emergency fund / investments / goals
-    if (/reserva|emergencia|meta|objetivo|investi|cdb|tesouro|selic|cdi|guardar/.test(q)) {
-      const rec6m = fixedMonthly > 0 ? fixedMonthly * 6 : 0;
-      let personal = `Você já acumulou **${brl(totalSaved)}**${totalTarget > 0 ? ` de uma meta total de **${brl(totalTarget)}**` : ''}.`;
-      if (rec6m > 0) {
-        personal += `\nPelos seus gastos fixos (${brl(fixedMonthly)}/mês), uma reserva ideal de 6 meses fica em torno de **${brl(rec6m)}**.`;
-      }
-      if (/cdb|tesouro|selic|cdi|onde aplicar|melhor investimento/.test(q)) {
-        return `${personal}\n\nPara **reserva de emergência**, priorize segurança e liquidez diária:\n• **Tesouro Selic** (risco soberano)\n• **CDB 100% do CDI com liquidez diária** (protegido pelo FGC)\n• Evite bolsa ou prazos longos para esse dinheiro.`;
-      }
-      return `${personal}\n\nDica: tente automatizar uma transferência no mesmo dia em que cair seu salário — trate a reserva como uma conta fixa!`;
+    // 5. Micro-saving / Reserve / Investments
+    if (/reserva|emergencia|guardar|investi|cdb|tesouro|selic|cdi|10|20|50|meta|habito/.test(q)) {
+      const ideal6m = snap.fixedMonthly > 0 ? snap.fixedMonthly * 6 : 0;
+      const missing = ideal6m > 0 ? Math.max(0, ideal6m - snap.totalSaved) : 0;
+      const microLine = t.projectedBalance < 0
+        ? `Mesmo no vermelho, começar com **R$ 10/semana** já constrói o hábito e junta **R$ 520 em 1 ano**!`
+        : `Com sua previsão atual (**${brl(t.projectedBalance)}**), você poderia separar parte logo que receber o salário (ex.: **R$ 50 ou R$ 100/mês**, ou o que couber).`;
+      return {
+        text: `**Sua reserva e metas:**\n• Total guardado: **${brl(snap.totalSaved)}**${snap.totalTarget > 0 ? ` de ${brl(snap.totalTarget)}` : ''}\n${ideal6m > 0 ? `• Reserva ideal (6 meses dos gastos fixos): **${brl(ideal6m)}**${missing > 0 ? ` (faltam ${brl(missing)})` : ' — alcançada!'}\n` : ''}\n${microLine}\n\nPara reserva, prefira **liquidez diária**: **Tesouro Selic** ou **CDB 100% do CDI** (protegido pelo FGC).`,
+        chips: ['Analise minhas finanças', 'Regra 50-30-20']
+      };
     }
 
-    // 6. Open bills / paid bills
-    if (/em aberto|pendente|a pagar|ja paguei|pago/.test(q)) {
-      const openList = monthTxs
-        .filter((tx) => tx.type === 'expense' && !tx.paid)
-        .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
-      if (!openList.length) {
-        return `Excelente! Não há contas pendentes em **${monthName}**. Total pago no mês: **${brl(t.paidExpense)}**.`;
-      }
-      const preview = openList.slice(0, 5).map((tx) =>
-        `• ${tx.description || 'Despesa'} — **${brl(tx.amount)}** (${FinApp.formatDayMonth(tx.date)})`
-      ).join('\n');
-      return `Você tem **${openList.length} ${openList.length === 1 ? 'conta em aberto' : 'contas em aberto'}** totalizando **${brl(t.pendingExpense)}** (já pagos: ${brl(t.paidExpense)}):\n${preview}${openList.length > 5 ? `\n...e mais ${openList.length - 5}.` : ''}`;
-    }
-
-    // 7. Budget rule 50-30-20
+    // 6. 50-30-20 Rule
     if (/50.?30.?20|regra|dividir salario|dividir renda/.test(q)) {
       const base = t.income > 0 ? t.income : 0;
       const calc = base > 0
-        ? `\n\nAplicando na sua entrada atual (**${brl(base)}**):\n• **50% Essenciais**: ${brl(base * 0.5)} (moradia, contas, mercado)\n• **30% Estilo de vida**: ${brl(base * 0.3)} (lazer, delivery, compras)\n• **20% Futuro / Reserva**: ${brl(base * 0.2)}`
-        : `\n\nLance sua entrada do mês para eu calcular os valores exatos em R$ para você.`;
-      return `A **regra 50-30-20** divide sua renda líquida em três baldes:\n• **50%** necessidades essenciais\n• **30%** desejos e lazer\n• **20%** reserva, investimentos ou quitar dívidas.${calc}`;
+        ? `\n\n**Com sua entrada de ${brl(base)}:**\n• **50% Essenciais**: ${brl(base * 0.5)}\n• **30% Estilo de vida**: ${brl(base * 0.3)}\n• **20% Reserva / metas**: ${brl(base * 0.2)}`
+        : '';
+      return {
+        text: `A **regra 50-30-20** organiza sua renda líquida em três blocos:\n• **50%** contas essenciais\n• **30%** lazer e compras pessoais\n• **20%** reserva, investimentos ou quitar dívidas.${calc}`,
+        chips: ['Analise minhas finanças', 'Onde cortar gastos?']
+      };
     }
 
-    // 8. Saving tips
-    if (/economiz|poupar|cortar|sobrar dinheiro|gastar menos/.test(q)) {
-      const biggest = sortedCats[0];
-      const tipCat = biggest
-        ? `Seu maior gasto este mês é **${biggest.cat.name}** (${brl(biggest.val)}). Reduzir só 15% aí já libera **${brl(biggest.val * 0.15)}**.`
-        : 'Registre seus gastos por uma semana para identificar pequenos vazamentos.';
-      return `5 passos práticos para economizar:\n1. **Pague-se primeiro**: guarde uma parte assim que o salário cair.\n2. **Revisão de assinaturas**: cancele serviços que pouco usa.\n3. **Regra das 48h**: espere dois dias antes de compras não planejadas.\n4. **Teto semanal** para delivery e mercado.\n5. ${tipCat}`;
-    }
-
-    // 9. Compound interest / inflation
-    if (/juros compostos|inflacao|rendimento|render/.test(q)) {
-      if (/inflacao/.test(q)) {
-        return `**Inflação** é a perda do poder de compra do dinheiro ao longo do tempo. Dinheiro parado na conta corrente rende zero e vale menos a cada mês — por isso deixar a reserva em um **CDB liquidez diária** ou **Tesouro Selic** ajuda a proteger seu patrimônio.`;
+    // 7. Open bills
+    if (/em aberto|pendente|a pagar/.test(q)) {
+      const openList = snap.monthTxs
+        .filter((tx) => tx.type === 'expense' && !tx.paid)
+        .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+      if (!openList.length) {
+        return {
+          text: `Tudo em dia em **${monthName}**! Nenhuma conta em aberto (pago: **${brl(t.paidExpense)}**).`,
+          chips: ['Analise minhas finanças', 'Como montar minha reserva']
+        };
       }
-      return `**Juros compostos** são os “juros sobre juros”: seu rendimento também passa a render todo mês. Quanto mais cedo você começar (mesmo com valores pequenos e constantes), maior o efeito bola de neve a seu favor!`;
+      return {
+        text: `Você tem **${openList.length} ${openList.length === 1 ? 'conta' : 'contas'} em aberto** somando **${brl(t.pendingExpense)}**:\n${openList.slice(0, 6).map((tx) => `• ${tx.description || snap.findCat(tx.categoryId).name} — **${brl(tx.amount)}** (${FinApp.formatDayMonth(tx.date)})`).join('\n')}${openList.length > 6 ? `\n...e mais ${openList.length - 6}.` : ''}`,
+        chips: ['Onde cortar gastos?', 'Analise minhas finanças']
+      };
     }
 
-    // 10. Can I buy / affordability check
-    if (/posso comprar|da pra comprar|vale a pena comprar/.test(q)) {
-      if (t.projectedBalance > 0) {
-        return `Sua previsão de fechamento em **${monthName}** está positiva em **${brl(t.projectedBalance)}**. Antes de comprar:\n• Cabe à vista sem mexer na reserva?\n• É necessidade ou impulso?\n• Se parcelar, as próximas faturas continuam confortáveis?\n\nSe todas forem “sim”, vá em frente!`;
-      }
-      return `Cuidado: sua previsão atual em **${monthName}** está em **${brl(t.projectedBalance)}**. O ideal agora é esperar o mês voltar ao verde antes de assumir uma nova compra ou parcela.`;
+    // 8. Can I buy?
+    if (/posso comprar|da pra comprar|vale a pena/.test(q)) {
+      return {
+        text: t.projectedBalance > 0
+          ? `Sua previsão está positiva em **${brl(t.projectedBalance)}**. Pergunte-se: *cabe sem mexer na reserva?* e *se parcelar, as próximas faturas seguem confortáveis?* Se sim, vá com tranquilidade!`
+          : `Recomendo esperar! Sua previsão em **${monthName}** está em **${brl(t.projectedBalance)}**. Primeiro vamos equilibrar o mês no verde.`,
+        chips: ['Onde cortar gastos?', 'Minhas faturas e parcelas']
+      };
     }
 
-    // 11. Months green vs red
-    if (/meses|historico|verde|vermelho/.test(q)) {
-      const mSet = new Set();
-      for (const tx of state.transactions) {
-        if (tx.date && tx.date.length >= 7) mSet.add(tx.date.slice(0, 7));
-      }
-      const list = Array.from(mSet).sort();
-      let g = 0, r = 0;
-      for (const mk of list) {
-        const mt = FinApp.ui.calcMonthTotals(state.transactions, mk);
-        if (mt.count === 0) continue;
-        if (mt.projectedBalance > 0) g++;
-        else if (mt.projectedBalance < 0) r++;
-      }
-      return `No histórico lançado até aqui:\n• **${g} ${g === 1 ? 'mês' : 'meses'} no verde**\n• **${r} ${r === 1 ? 'mês' : 'meses'} no vermelho**\n\nAbra a aba **Meses** para ver o gráfico completo ou exportar em PDF.`;
-    }
+    // Default smart reply with live snapshot
+    return {
+      text: `Sobre *"${question}"*: olhando **${monthName}**, você tem **${brl(t.income)}** de entradas, **${brl(t.expense)}** de saídas (previsão: **${brl(t.projectedBalance, true)}**) e **${brl(snap.totalSaved)}** guardados.\n\nQuer que eu faça um **diagnóstico completo** ou aponte **onde cortar gastos** agora?`,
+      chips: ['Analise minhas finanças', 'Onde cortar gastos?', 'Comparar com mês passado', 'Minhas faturas e parcelas']
+    };
+  }
 
-    // 12. Salary
-    if (/salario|renda extra|quanto ganho|quanto entrou/.test(q)) {
-      return `Em **${monthName}**, suas entradas somam **${brl(t.income)}**:\n• Salário: **${brl(t.salary)}**\n• Renda extra: **${brl(t.extras)}**`;
+  async function tryRemoteAI(question, state, history) {
+    if (!FinApp.cloud) return null;
+    try {
+      const session = await FinApp.cloud.ensureValidSession();
+      if (!session || !session.access_token) return null;
+      const snap = buildFinancialSnapshot(state);
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 9000);
+      const res = await fetch(`${SUPABASE_URL}/functions/v1/jr-ai`, {
+        method: 'POST',
+        headers: {
+          apikey: SUPABASE_KEY,
+          Authorization: `Bearer ${session.access_token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          question,
+          context: buildContextForLLM(snap),
+          history: history.slice(-6).map((m) => ({ role: m.role, text: m.text }))
+        }),
+        signal: ctrl.signal
+      });
+      clearTimeout(timer);
+      if (!res.ok) return null;
+      const data = await res.json().catch(() => null);
+      if (data && data.reply) return { text: data.reply, chips: DEFAULT_SUGGESTIONS, live: true };
+      return null;
+    } catch (_) {
+      return null;
     }
-
-    // 13. Export PDF / Help
-    if (/pdf|relatorio|exportar|ajuda|o que voce faz/.test(q)) {
-      return `Posso analisar seus dados do mês e responder dúvidas de finanças! Experimente perguntar:\n• *"Como está meu mês?"*\n• *"Onde gasto mais?"*\n• *"Minhas faturas"*\n• *"Quanto gastei em mercado?"*\n• *"Minha reserva"* ou *"Regra 50-30-20"*\n\nPara gerar o **relatório completo em PDF**, abra **Ajustes → Backup e dados → Exportar relatório completo (PDF)**.`;
-    }
-
-    // Friendly fallback with live context
-    return `Entendi sua dúvida sobre *"${question}"*. Com base em **${monthName}**, seu saldo na conta é **${brl(t.availableBalance)}**, com **${brl(t.pendingExpense)}** em aberto e **${brl(totalSaved)}** guardados em metas.\n\nTente perguntar algo como *"como está meu mês"*, *"onde gasto mais"*, *"minhas faturas"*, *"como economizar"* ou *"quanto gastei com [categoria]"*!`;
   }
 
   function formatMsgHtml(text) {
@@ -220,24 +394,20 @@
 
     const prof = state.userProfile || {};
     const firstName = (prof.name || '').trim().split(/\s+/)[0] || '';
-    const hello = firstName ? `Olá, **${firstName}**!` : 'Olá!';
+    const snap = buildFinancialSnapshot(state);
+    const intro = buildProactiveGreeting(snap, firstName);
+    const ctx = { lastTopic: null };
 
-    const history = [
-      {
-        role: 'ai',
-        text: `${hello} Sou o **JR Consultor**, sua consultoria financeira personalizada para decisões mais inteligentes. Posso analisar seu mês, faturas, saúde financeira e tirar dúvidas sobre metas e investimentos.`
-      }
-    ];
+    const history = [{ role: 'ai', text: intro.text }];
+    let activeChips = intro.chips || DEFAULT_SUGGESTIONS;
 
     const html = `
       <div class="ai-chat-wrap">
-        <p class="ai-disclaimer">JR Consultor · Consultoria inteligente baseada nos seus dados</p>
-        <div class="ai-chips">
-          ${SUGGESTIONS.map((s) => `<button type="button" class="ai-chip" data-ai-q="${esc(s)}">${esc(s)}</button>`).join('')}
-        </div>
+        <p class="ai-disclaimer">JR Consultor · Análise inteligente em tempo real dos seus dados</p>
+        <div class="ai-chips" id="ai-chips"></div>
         <div class="ai-messages" id="ai-messages"></div>
         <form class="ai-input-bar" id="ai-form">
-          <input id="ai-input" type="text" placeholder="Pergunte sobre seus gastos, metas, dívidas..." autocomplete="off" />
+          <input id="ai-input" type="text" placeholder="Ex.: fechei no vermelho, onde cortar gastos?" autocomplete="off" />
           <button type="submit" class="ai-send-btn" aria-label="Enviar pergunta">${SEND_SVG}</button>
         </form>
       </div>
@@ -246,31 +416,58 @@
     openModal('JR Consultor · IA', html);
 
     const box = document.getElementById('ai-messages');
+    const chipsBox = document.getElementById('ai-chips');
     const form = document.getElementById('ai-form');
     const input = document.getElementById('ai-input');
 
-    function renderMsgs() {
+    function renderChips() {
+      if (!chipsBox) return;
+      chipsBox.innerHTML = activeChips.map((s) => `<button type="button" class="ai-chip" data-ai-q="${esc(s)}">${esc(s)}</button>`).join('');
+      chipsBox.querySelectorAll('[data-ai-q]').forEach((btn) => {
+        btn.addEventListener('click', () => ask(btn.dataset.aiQ));
+      });
+    }
+
+    function renderMsgs(typing) {
       if (!box) return;
       box.innerHTML = history.map((m) => `
         <div class="ai-msg ${m.role}">
           ${m.role === 'ai' ? `<span class="ai-avatar">${SPARKLE_SVG}</span>` : ''}
           <div class="ai-bubble">${formatMsgHtml(m.text)}</div>
         </div>
-      `).join('');
+      `).join('') + (typing ? `
+        <div class="ai-msg ai">
+          <span class="ai-avatar">${SPARKLE_SVG}</span>
+          <div class="ai-bubble ai-typing"><span></span><span></span><span></span></div>
+        </div>
+      ` : '');
       box.scrollTop = box.scrollHeight;
     }
 
-    function ask(q) {
+    async function ask(q) {
       const clean = String(q || '').trim();
       if (!clean) return;
       history.push({ role: 'user', text: clean });
-      const answer = buildReply(clean, state);
-      history.push({ role: 'ai', text: answer });
-      renderMsgs();
       if (input) input.value = '';
+      renderMsgs(true);
+
+      // Try live Gemini Edge Function (if deployed), otherwise seamless smart local analyst
+      const [remote] = await Promise.all([
+        tryRemoteAI(clean, state, history),
+        new Promise((r) => setTimeout(r, 320))
+      ]);
+
+      const result = remote || buildLocalReply(clean, state, ctx);
+      history.push({ role: 'ai', text: result.text });
+      if (result.chips && result.chips.length) {
+        activeChips = result.chips;
+        renderChips();
+      }
+      renderMsgs(false);
     }
 
-    renderMsgs();
+    renderChips();
+    renderMsgs(false);
 
     if (form) {
       form.addEventListener('submit', (e) => {
@@ -278,10 +475,6 @@
         ask(input ? input.value : '');
       });
     }
-
-    document.querySelectorAll('[data-ai-q]').forEach((btn) => {
-      btn.addEventListener('click', () => ask(btn.dataset.aiQ));
-    });
   }
 
   FinApp.assistant = { open, SPARKLE_SVG };
