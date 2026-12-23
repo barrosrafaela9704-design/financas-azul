@@ -208,17 +208,10 @@
     const prof = state.userProfile || {};
     const greeting = prof.greeting || 'Bem-vinda';
     let name = (prof.name || '').trim();
-    if (!name && state.user) {
-      if (state.user.full_name) {
-        name = state.user.full_name.trim();
-      } else if (state.user.email) {
-        const local = state.user.email.split('@')[0] || '';
-        const parts = local.split(/[._-]+/).filter(Boolean);
-        // Capitalize neat fallback from email (e.g. "barros.rafaela" -> "Rafaela Barros" if surname first, or keep clean)
-        name = parts.map((p) => p.charAt(0).toUpperCase() + p.slice(1).toLowerCase()).join(' ');
-      }
+    if (!name && state.user && state.user.full_name) {
+      name = state.user.full_name.trim();
     }
-    return { greeting, name: name || 'você' };
+    return { greeting, name: name || 'Seu nome' };
   }
 
   /* ======================================================================
@@ -507,7 +500,10 @@
         <div class="card">
           <div class="card-header">
             <h2 class="card-title">${filtered.length} ${filtered.length === 1 ? 'lançamento' : 'lançamentos'}</h2>
-            <button class="card-link" data-action="new-tx">+ Adicionar</button>
+            <div style="display:flex;gap:8px;align-items:center">
+              <button class="card-link" data-action="open-import">Importar</button>
+              <button class="card-link" data-action="new-tx">+ Adicionar</button>
+            </div>
           </div>
           ${listHtml}
         </div>
@@ -1256,6 +1252,17 @@
 
         <div class="card">
           <div class="card-header">
+            <h2 class="card-title">Importar extrato (CSV / OFX / PDF)</h2>
+            <button class="card-link" data-action="open-import">Abrir</button>
+          </div>
+          <p class="small-note" style="margin-bottom:10px">
+            Traga seus lançamentos de Bradesco, Nubank, PicPay, Banco do Brasil ou Mercado Pago com sugestão automática de categoria e detecção de duplicados.
+          </p>
+          <button class="btn btn-primary btn-block" data-action="open-import">Selecionar arquivo CSV, OFX ou PDF</button>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
             <h2 class="card-title">Backup e dados no aparelho</h2>
           </div>
           <p class="small-note" style="margin-bottom:12px">
@@ -1310,8 +1317,8 @@
             <span>Aba Metas com cofre de reserva de emergência, orçamento mensal por categoria e gráfico de rosca.</span>
           </div>
           <div class="roadmap-item">
-            <span class="roadmap-badge next">Etapa 4</span>
-            <span>Importação de extrato CSV, OFX e PDF (Bradesco, PicPay, Nubank).</span>
+            <span class="roadmap-badge done">Etapa 4</span>
+            <span>Importação de extrato CSV, OFX e PDF com prévia, categorias automáticas e filtro de duplicados.</span>
           </div>
         </div>
       </div>

@@ -2403,6 +2403,73 @@ button {
   color: var(--text);
 }
 
+/* Statement Import Preview (Etapa 4 — CSV / OFX / PDF) */
+.import-preview-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 46dvh;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.import-row {
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.import-row.dup {
+  opacity: 0.72;
+}
+.import-row-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.import-row-top input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--tab-resumo);
+  flex-shrink: 0;
+}
+.import-row-desc {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.82rem;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.import-row-bottom {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 6px;
+  align-items: center;
+  font-size: 0.74rem;
+}
+.import-row-bottom select {
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: #FFFFFF;
+  font-size: 0.74rem;
+  min-width: 0;
+}
+.dup-pill {
+  font-size: 0.65rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--amber-soft);
+  color: var(--amber);
+  border: 1px solid #FDE68A;
+  white-space: nowrap;
+}
+
 /* Larger screens */
 @media (min-width: 600px) {
   .modal-backdrop { align-items: center; padding: 20px; }

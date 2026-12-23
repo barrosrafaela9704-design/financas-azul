@@ -46,6 +46,7 @@
     els.toast = document.getElementById('toast');
     els.installBtn = document.getElementById('btn-install-pwa');
     els.importInput = document.getElementById('import-json-input');
+    els.statementInput = document.getElementById('import-statement-input');
   }
 
   function showToast(msg) {
@@ -1144,6 +1145,164 @@
   }
 
   /* ======================================================================
+     Modal: Statement Import (CSV / OFX / PDF)
+     ====================================================================== */
+  let pendingImportAccountId = null;
+
+  function openImportSetupModal() {
+    const defaultAccId = pendingImportAccountId || (state.accounts[0] && state.accounts[0].id);
+    openModal('Importar extrato', `
+      <div class="form-stack">
+        <p class="small-note">Escolha o banco ou cartão do arquivo. Você poderá revisar e desmarcar itens antes de salvar tudo.</p>
+        <div class="field">
+          <label for="imp-account">Conta ou cartão de destino</label>
+          <select id="imp-account">
+            ${state.accounts.map((a) => `<option value="${esc(a.id)}" ${a.id === defaultAccId ? 'selected' : ''}>${esc(a.name)} (${esc(a.role || '')})</option>`).join('')}
+          </select>
+        </div>
+        <div class="field">
+          <label>Formatos aceitos</label>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <span class="tx-badge pay">CSV (Excel / Bancos)</span>
+            <span class="tx-badge pay">OFX / QFX</span>
+            <span class="tx-badge pay">PDF (com texto)</span>
+          </div>
+        </div>
+        <button type="button" class="btn btn-primary btn-block" id="btn-pick-statement">Escolher arquivo no aparelho</button>
+        <p class="small-note" style="text-align:center">Se o PDF for imagem escaneada, exporte o extrato em <strong>CSV</strong> ou <strong>OFX</strong> pelo app do banco.</p>
+      </div>
+    `);
+
+    document.getElementById('btn-pick-statement').addEventListener('click', () => {
+      pendingImportAccountId = document.getElementById('imp-account').value;
+      if (els.statementInput) els.statementInput.click();
+    });
+  }
+
+  async function handleStatementFile(file) {
+    if (!file) return;
+    const acc = state.accounts.find((a) => a.id === pendingImportAccountId) || state.accounts[0];
+    if (!acc) return;
+
+    openModal('Lendo arquivo...', `<p class="small-note" style="padding:18px 0;text-align:center">Analisando <strong>${esc(file.name)}</strong>, aguarde...</p>`);
+
+    try {
+      const result = await FinApp.importer.parseStatementFile(file, acc, state.transactions);
+      const { rawItems, existingSigs, sig, isCreditInvoice } = result;
+      if (!rawItems.length) {
+        openModal('Nenhum lançamento encontrado', `
+          <div class="form-stack">
+            <p class="small-note">Não consegui identificar datas e valores nesse arquivo (${esc(file.name)}).</p>
+            <p class="small-note">Dica: para maior precisão, exporte o extrato em formato <strong>OFX</strong> ou <strong>CSV</strong> direto do app do seu banco (Bradesco, Nubank, PicPay, Banco do Brasil ou Mercado Pago).</p>
+            <button type="button" class="btn btn-primary btn-block" id="btn-imp-retry">Tentar outro arquivo</button>
+          </div>
+        `);
+        document.getElementById('btn-imp-retry').addEventListener('click', openImportSetupModal);
+        return;
+      }
+
+      const rows = rawItems.map((it, idx) => {
+        const isDup = existingSigs.has(sig(it));
+        const suggestedCat = FinApp.importer.suggestCategoryId(it.description, it.type, state.categories);
+        const payMethod = FinApp.importer.detectPaymentMethod(it.description, acc);
+        return { idx, ...it, isDup, checked: !isDup, categoryId: suggestedCat, paymentMethod: payMethod };
+      });
+
+      const dupCount = rows.filter((r) => r.isDup).length;
+      const buildCatOpts = (type, selId) => state.categories
+        .filter((c) => c.type === type)
+        .map((c) => `<option value="${esc(c.id)}" ${c.id === selId ? 'selected' : ''}>${esc(c.name)}</option>`)
+        .join('');
+
+      openModal(`Revisar ${rows.length} itens`, `
+        <form class="form-stack" id="imp-review-form">
+          <p class="small-note">
+            Destino: <strong>${esc(acc.name)}</strong> (${isCreditInvoice ? 'Fatura de cartão' : 'Extrato de conta'}).
+            ${dupCount > 0 ? `<br><strong>${dupCount}</strong> ${dupCount === 1 ? 'item já existe e foi desmarcado.' : 'itens já existem e foram desmarcados.'}` : ''}
+          </p>
+
+          <div class="import-preview-list">
+            ${rows.map((r) => `
+              <div class="import-row ${r.isDup ? 'dup' : ''}">
+                <div class="import-row-top">
+                  <input type="checkbox" data-imp-chk="${r.idx}" ${r.checked ? 'checked' : ''} />
+                  <span class="import-row-desc" title="${esc(r.description)}">${esc(r.description)}</span>
+                  ${r.isDup ? `<span class="dup-pill">Já existe</span>` : ''}
+                </div>
+                <div class="import-row-bottom">
+                  <span class="text-muted">${FinApp.formatDateBR(r.date)}</span>
+                  <select data-imp-cat="${r.idx}">
+                    ${buildCatOpts(r.type, r.categoryId)}
+                  </select>
+                  <strong class="${r.type === 'income' ? 'text-green' : 'text-red'}">${r.type === 'income' ? '+' : '-'}${FinApp.formatBRL(r.amount)}</strong>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+
+          <div class="modal-actions">
+            <button type="button" class="btn btn-secondary" id="btn-imp-cancel">Cancelar</button>
+            <button type="submit" class="btn btn-primary" style="flex:1" id="btn-imp-save">Importar selecionados</button>
+          </div>
+        </form>
+      `);
+
+      const form = document.getElementById('imp-review-form');
+      const saveBtn = document.getElementById('btn-imp-save');
+      const updateBtnCount = () => {
+        const count = form.querySelectorAll('[data-imp-chk]:checked').length;
+        saveBtn.textContent = count > 0 ? `Importar ${count} ${count === 1 ? 'item' : 'itens'}` : 'Nenhum selecionado';
+        saveBtn.disabled = count === 0;
+      };
+      updateBtnCount();
+      form.querySelectorAll('[data-imp-chk]').forEach((chk) => chk.addEventListener('change', updateBtnCount));
+      document.getElementById('btn-imp-cancel').addEventListener('click', closeModal);
+
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const toInsert = [];
+        rows.forEach((r) => {
+          const chk = form.querySelector(`[data-imp-chk="${r.idx}"]`);
+          if (!chk || !chk.checked) return;
+          const catSel = form.querySelector(`[data-imp-cat="${r.idx}"]`);
+          toInsert.push({
+            id: FinApp.uid('imp'),
+            type: r.type,
+            amount: r.amount,
+            date: r.date,
+            description: r.description,
+            categoryId: catSel ? catSel.value : r.categoryId,
+            accountId: acc.id,
+            paymentMethod: r.paymentMethod,
+            paid: true,
+            notes: `Importado de ${file.name}`,
+            isDemo: false,
+            createdAt: Date.now() + r.idx
+          });
+        });
+
+        if (!toInsert.length) return;
+        await FinApp.db.putMany('transactions', toInsert);
+        state.currentMonth = toInsert[0].date.slice(0, 7);
+        await reloadData();
+        closeModal();
+        render();
+        showToast(`${toInsert.length} ${toInsert.length === 1 ? 'lançamento importado' : 'lançamentos importados'}!`);
+      });
+    } catch (err) {
+      openModal('Erro ao ler extrato', `
+        <div class="form-stack">
+          <p class="small-note">${esc((err && err.message) || 'Não foi possível ler este arquivo.')}</p>
+          <button type="button" class="btn btn-primary btn-block" id="btn-imp-retry2">Voltar</button>
+        </div>
+      `);
+      document.getElementById('btn-imp-retry2').addEventListener('click', openImportSetupModal);
+    } finally {
+      if (els.statementInput) els.statementInput.value = '';
+    }
+  }
+
+  /* ======================================================================
      Backup Export / Import
      ====================================================================== */
   async function handleExport() {
@@ -1214,7 +1373,7 @@
         </div>
         <div class="field">
           <label for="prof-name">Nome exibido na tela inicial</label>
-          <input id="prof-name" required placeholder="Ex: Rafaela Barros" value="${esc(prof.name || (state.user && state.user.full_name) || '')}" />
+          <input id="prof-name" required placeholder="Seu nome" value="${esc(prof.name || (state.user && state.user.full_name) || '')}" />
         </div>
         <button type="submit" class="btn btn-primary btn-block">Salvar</button>
       </form>
@@ -1343,6 +1502,17 @@
 
     hideAuthScreen();
     await reloadData();
+    try {
+      const pendingProfRaw = localStorage.getItem('jr_finance_pending_profile');
+      if (pendingProfRaw) {
+        const pendingProf = JSON.parse(pendingProfRaw);
+        localStorage.removeItem('jr_finance_pending_profile');
+        if (pendingProf && (pendingProf.name || pendingProf.greeting)) {
+          await FinApp.db.putSetting('user-profile', pendingProf);
+          state.userProfile = pendingProf;
+        }
+      }
+    } catch (_) {}
     render();
   }
 
@@ -1389,14 +1559,17 @@
           showToast('Bem-vindo(a)!');
         } else if (authMode === 'signup') {
           const fullName = (document.getElementById('auth-name').value || '').trim();
+          const chosenGreeting = (document.getElementById('auth-greeting') && document.getElementById('auth-greeting').value) || 'Bem-vinda';
           const result = await FinApp.cloud.signUp(email, password, fullName);
           if (result.needsConfirmation) {
+            try { localStorage.setItem('jr_finance_pending_profile', JSON.stringify({ greeting: chosenGreeting, name: fullName })); } catch (_) {}
             showAuthMsg('success', 'Conta criada! Verifique seu e-mail para confirmar o cadastro e depois clique em Entrar.');
           } else {
             await enterCloudSession(result.session);
-            if (fullName) {
-              await FinApp.db.putSetting('user-profile', { greeting: 'Bem-vindo', name: fullName });
-              state.userProfile = { greeting: 'Bem-vindo', name: fullName };
+            if (fullName || chosenGreeting) {
+              const prof = { greeting: chosenGreeting, name: fullName };
+              await FinApp.db.putSetting('user-profile', prof);
+              state.userProfile = prof;
               render();
             }
             showToast('Conta criada e conectada!');
@@ -1447,6 +1620,9 @@
     });
 
     els.importInput.addEventListener('change', (e) => handleImportFile(e.target.files[0]));
+    if (els.statementInput) {
+      els.statementInput.addEventListener('change', (e) => handleStatementFile(e.target.files[0]));
+    }
 
     // Delegated clicks inside main content
     els.main.addEventListener('click', async (e) => {
@@ -1623,6 +1799,8 @@
         }
       } else if (action === 'edit-profile') {
         openProfileModal();
+      } else if (action === 'open-import') {
+        openImportSetupModal();
       } else if (action === 'open-login') {
         showAuthScreen('login');
       } else if (action === 'logout') {
@@ -1668,7 +1846,7 @@
     }
   }
 
-  const APP_VERSION = '15';
+  const APP_VERSION = '16';
   const SEEN_VERSION_KEY = 'jr_finance_seen_version';
 
   function registerSW() {

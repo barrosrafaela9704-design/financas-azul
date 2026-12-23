@@ -161,6 +161,9 @@
   <!-- Hidden file input for JSON backup import -->
   <input type="file" id="import-json-input" accept=".json,application/json" hidden />
 
+  <!-- Hidden file input for bank statement import (CSV / OFX / PDF) -->
+  <input type="file" id="import-statement-input" accept=".csv,.ofx,.qfx,.pdf,.txt,text/csv,application/pdf" hidden />
+
   <!-- Toast notification -->
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
@@ -181,9 +184,19 @@
       </div>
 
       <form class="form-stack" id="auth-form">
-        <div class="field" id="auth-name-field" hidden>
-          <label for="auth-name">Seu nome</label>
-          <input id="auth-name" type="text" autocomplete="name" placeholder="Ex: Rafaela Barros" />
+        <div id="auth-name-field" class="field-row" hidden>
+          <div class="field">
+            <label for="auth-greeting">Saudação</label>
+            <select id="auth-greeting">
+              <option value="Bem-vinda">Bem-vinda</option>
+              <option value="Bem-vindo">Bem-vindo</option>
+              <option value="Olá">Olá</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="auth-name">Seu nome</label>
+            <input id="auth-name" type="text" autocomplete="name" placeholder="Seu nome" />
+          </div>
         </div>
 
         <div class="field">
@@ -213,6 +226,7 @@
   <script src="./js/defaults.js" defer></script>
   <script src="./js/supabase.js" defer></script>
   <script src="./js/db.js" defer></script>
+  <script src="./js/importer.js" defer></script>
   <script src="./js/ui.js" defer></script>
   <script src="./js/app.js" defer></script>
 </body>
