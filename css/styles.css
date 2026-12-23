@@ -143,6 +143,17 @@ html, body {
   letter-spacing: -0.01em;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+  touch-action: manipulation;
+  overscroll-behavior-y: contain;
+}
+
+/* Prevent iOS Safari auto-zoom when tapping inputs */
+@media (max-width: 600px) {
+  input:not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
 }
 
 .hero-amount,
@@ -1204,6 +1215,81 @@ button {
   transition: transform 0.14s ease, background 0.3s ease;
 }
 .fab:active { transform: scale(0.93); }
+
+/* Floating Luxury AI Button (JR Consultor) stacked above + FAB */
+.fab-ai {
+  position: fixed;
+  right: max(18px, calc(50% - 252px));
+  bottom: calc(var(--nav-height) + var(--safe-bottom) + 76px);
+  width: 48px;
+  height: 48px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #0B2A4A 0%, #164475 100%);
+  border: 1.5px solid rgba(232, 201, 111, 0.78);
+  color: #F2D680;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 10px 24px rgba(11, 42, 74, 0.34), 0 0 0 3px rgba(201, 151, 0, 0.14);
+  z-index: 25;
+  transition: transform 0.14s ease, box-shadow 0.2s ease;
+}
+.fab-ai:active {
+  transform: scale(0.92);
+}
+.fab-ai-ring {
+  position: absolute;
+  inset: -4px;
+  border-radius: 19px;
+  border: 1.5px solid rgba(232, 201, 111, 0.45);
+  animation: aiPulse 2.8s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes aiPulse {
+  0%, 100% { opacity: 0.35; transform: scale(1); }
+  50% { opacity: 0.85; transform: scale(1.07); }
+}
+
+/* Pull-to-refresh indicator */
+.ptr-indicator {
+  height: 0;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: height 0.2s ease;
+}
+.ptr-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  background: #0B2A4A;
+  color: #FFFFFF;
+  font-size: 0.74rem;
+  font-weight: 700;
+  box-shadow: 0 6px 16px rgba(11, 42, 74, 0.2);
+  opacity: 0;
+  transform: translateY(-6px);
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+.ptr-indicator.visible .ptr-pill {
+  opacity: 1;
+  transform: translateY(0);
+}
+.ptr-icon {
+  display: inline-block;
+  color: #F2D680;
+  font-size: 0.88rem;
+  font-weight: 800;
+}
+.ptr-indicator.spinning .ptr-icon {
+  animation: ptrSpin 0.8s linear infinite;
+}
+@keyframes ptrSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
 
 /* ==========================================================================
    Bottom Navigation (each tab shows its OWN signature color!)
@@ -2706,6 +2792,8 @@ body.values-hidden .history-month-sub {
   .update-banner,
   .toast,
   .fab,
+  .fab-ai,
+  .ptr-indicator,
   .bottom-nav {
     display: none !important;
   }
@@ -2884,13 +2972,13 @@ body.values-hidden .history-month-sub {
 }
 
 /* ==========================================================================
-   Welcome Splash Screen (shown on app open for ~3.8s before Resumo)
+   Welcome Splash Screen (sequential ~4.5s intro, rich navy, zero black flash)
    ========================================================================== */
 .welcome-splash {
   position: fixed;
   inset: 0;
   z-index: 200;
-  background: radial-gradient(circle at 50% 36%, #143D69 0%, #0B2A4A 54%, #061526 100%);
+  background: radial-gradient(circle at 50% 34%, #174678 0%, #0B2A4A 62%, #08203A 100%);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2906,14 +2994,14 @@ body.values-hidden .history-month-sub {
 }
 .welcome-splash-glow {
   position: absolute;
-  width: 280px;
-  height: 280px;
+  width: 300px;
+  height: 300px;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(217, 180, 85, 0.16) 0%, rgba(217, 180, 85, 0) 70%);
+  background: radial-gradient(circle, rgba(217, 180, 85, 0.18) 0%, rgba(217, 180, 85, 0) 72%);
   top: 32%;
   left: 50%;
   transform: translate(-50%, -50%);
-  animation: splashGlow 3.2s ease-in-out infinite alternate;
+  animation: splashGlow 3.6s ease-in-out infinite alternate;
   pointer-events: none;
 }
 .welcome-splash-inner {
@@ -2923,7 +3011,7 @@ body.values-hidden .history-month-sub {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   max-width: 340px;
 }
 .welcome-splash-logo {
@@ -2931,8 +3019,8 @@ body.values-hidden .history-month-sub {
   width: auto;
   max-width: 78vw;
   object-fit: contain;
-  filter: drop-shadow(0 10px 28px rgba(0, 0, 0, 0.4));
-  animation: splashLogoIn 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
+  filter: drop-shadow(0 10px 26px rgba(0, 0, 0, 0.34));
+  animation: splashLogoIn 0.75s 0.05s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .welcome-splash-rule {
   width: 0;
@@ -2940,23 +3028,23 @@ body.values-hidden .history-month-sub {
   border-radius: 999px;
   background: linear-gradient(90deg, transparent 0%, #E8C96F 50%, transparent 100%);
   margin: 4px 0 6px;
-  animation: splashRuleExpand 0.7s 0.25s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: splashRuleExpand 0.65s 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 .welcome-splash-greeting {
   margin: 0;
-  font-size: 1.38rem;
+  font-size: 1.4rem;
   font-weight: 800;
   color: #FFFFFF;
   letter-spacing: -0.02em;
-  animation: splashRise 0.55s 0.25s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: splashRise 0.65s 1.45s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .welcome-splash-tagline {
   margin: 2px 0 0;
-  font-size: 0.94rem;
+  font-size: 0.96rem;
   font-weight: 700;
   color: #F2D680;
   letter-spacing: 0.01em;
-  animation: splashRise 0.55s 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: splashRise 0.65s 2.2s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .welcome-splash-sub {
   margin: 0;
@@ -2964,16 +3052,16 @@ body.values-hidden .history-month-sub {
   font-weight: 600;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: rgba(255, 255, 255, 0.72);
-  animation: splashRise 0.55s 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+  color: rgba(255, 255, 255, 0.78);
+  animation: splashRise 0.65s 2.95s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .welcome-splash-bar {
-  width: 120px;
+  width: 132px;
   height: 2.5px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.14);
   overflow: hidden;
-  margin-top: 18px;
+  margin-top: 20px;
 }
 .welcome-splash-bar span {
   display: block;
@@ -2981,7 +3069,7 @@ body.values-hidden .history-month-sub {
   height: 100%;
   background: linear-gradient(90deg, #C99700, #F2D680);
   transform-origin: left center;
-  animation: splashProgress 3.6s linear forwards;
+  animation: splashProgress 4.5s linear forwards;
 }
 @keyframes splashLogoIn {
   from { opacity: 0; transform: translateY(10px) scale(0.9); }
@@ -3286,3 +3374,234 @@ body.values-hidden .history-month-sub {
   flex-shrink: 0;
 }
 .ai-send-btn:active { transform: scale(0.94); }
+
+/* ==========================================================================
+   Card Multi-select Bulk Actions (Contas)
+   ========================================================================== */
+.bulk-toggle-link {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--tab-contas-ink);
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--tab-contas-soft);
+}
+.bulk-toggle-link.active {
+  background: var(--tab-contas);
+  color: #FFFFFF;
+}
+.bulk-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 8px;
+  margin: 4px 0 6px;
+  border-radius: 10px;
+  background: #F1F5F9;
+  border: 1px solid var(--border-strong);
+}
+.bulk-btn {
+  padding: 4px 9px;
+  border-radius: 7px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: #FFFFFF;
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+}
+.bulk-btn.edit {
+  background: #EEF2F7;
+  color: #0B2A4A;
+  border-color: rgba(11, 42, 74, 0.2);
+}
+.bulk-btn.del {
+  background: var(--red-soft);
+  color: var(--red-dark);
+  border-color: var(--red-border);
+}
+.bulk-btn:disabled {
+  opacity: 0.4;
+  pointer-events: none;
+}
+.invoice-detail-row.selectable {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 6px;
+  border-radius: 9px;
+  text-align: left;
+}
+.invoice-detail-row.selectable.selected {
+  background: #EEF5F6;
+}
+.card-sel-check {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  border: 1.8px solid #94A3B8;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  color: #FFFFFF;
+}
+.card-sel-check.checked {
+  background: var(--tab-contas);
+  border-color: var(--tab-contas);
+}
+
+/* ==========================================================================
+   Financial Health AI & Flexible Saving Habit Planner (Metas)
+   ========================================================================== */
+.health-card {
+  border-color: rgba(126, 95, 20, 0.18);
+}
+.health-badge {
+  font-size: 0.7rem;
+  font-weight: 800;
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+.health-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.health-score-circle {
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  border: 4px solid #059669;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  line-height: 1;
+}
+.health-score-circle strong {
+  font-size: 1.25rem;
+  font-weight: 800;
+}
+.health-score-circle span {
+  font-size: 0.6rem;
+  font-weight: 700;
+  color: var(--text-soft);
+  margin-top: 1px;
+}
+.health-tip {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.42;
+  color: var(--text-muted);
+}
+.habit-box {
+  background: #F9F6EE;
+  border: 1px solid #E9DBB6;
+  border-radius: 14px;
+  padding: 12px;
+}
+.habit-title {
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: #0B2A4A;
+}
+.habit-sub {
+  font-size: 0.73rem;
+  color: var(--text-muted);
+  margin: 2px 0 9px;
+}
+.habit-presets {
+  display: flex;
+  gap: 6px;
+  flex-wrap: nowrap;
+  margin-bottom: 7px;
+}
+.habit-pill {
+  flex: 1;
+  padding: 7px 6px;
+  border-radius: 9px;
+  font-size: 0.75rem;
+  font-weight: 800;
+  background: #FFFFFF;
+  border: 1px solid #DFCFA2;
+  color: #5C4610;
+  white-space: nowrap;
+}
+.habit-pill.active {
+  background: #7E5F14;
+  border-color: #7E5F14;
+  color: #FFFFFF;
+}
+.habit-input {
+  width: 68px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  border: 1px solid #DFCFA2;
+  background: #FFFFFF;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--text);
+  outline: none;
+}
+.habit-freqs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-bottom: 9px;
+}
+.habit-freq-btn {
+  padding: 6px;
+  border-radius: 8px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.7);
+  border: 1px solid #E5D7B2;
+  color: #5C4610;
+}
+.habit-freq-btn.active {
+  background: #0B2A4A;
+  border-color: #0B2A4A;
+  color: #FFFFFF;
+}
+.habit-proj-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-bottom: 7px;
+}
+.habit-proj-item {
+  background: #FFFFFF;
+  border: 1px solid #EAE0C5;
+  border-radius: 10px;
+  padding: 7px 6px;
+  text-align: center;
+}
+.habit-proj-item.highlight {
+  background: #0B2A4A;
+  border-color: #0B2A4A;
+  color: #FFFFFF;
+}
+.habit-proj-item span {
+  display: block;
+  font-size: 0.65rem;
+  font-weight: 700;
+  opacity: 0.72;
+}
+.habit-proj-item strong {
+  display: block;
+  font-size: 0.78rem;
+  font-weight: 800;
+  margin-top: 2px;
+  font-variant-numeric: tabular-nums;
+}
+.habit-proj-item.highlight strong {
+  color: #F2D680;
+}
+.habit-foot {
+  font-size: 0.72rem;
+  color: #5C4610;
+  text-align: center;
+}

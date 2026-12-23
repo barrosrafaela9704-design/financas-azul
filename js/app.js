@@ -25,13 +25,18 @@
       paymentMethod: 'all'
     },
     selectedCardMonths: {},
-    collapsedSections: { expCats: true, incCats: true }
+    collapsedSections: { expCats: true, incCats: true, backup: true, roadmap: true },
+    cardSelectMode: {},
+    selectedTxIds: [],
+    habitAmount: 20,
+    habitFreq: 'week'
   };
 
   let deferredInstallPrompt = null;
   let toastTimer = null;
   let sessionRefreshTimer = null;
   let swUpdateTimer = null;
+  let activeSwReg = null;
 
   const els = {};
 
@@ -154,6 +159,22 @@
       search.addEventListener('input', (e) => {
         state.filters.search = e.target.value;
         render(true);
+      });
+    }
+    const habitInput = document.getElementById('habit-custom-input');
+    if (habitInput) {
+      habitInput.addEventListener('input', (e) => {
+        const val = parseFloat(e.target.value);
+        if (Number.isFinite(val) && val > 0) {
+          state.habitAmount = val;
+          const prevFocus = habitInput.selectionStart;
+          render();
+          const ni = document.getElementById('habit-custom-input');
+          if (ni) {
+            ni.focus();
+            try { ni.setSelectionRange(prevFocus, prevFocus); } catch (_) {}
+          }
+        }
       });
     }
     const accSel = document.getElementById('filter-account');
@@ -284,11 +305,11 @@
           <input id="tx-desc" type="text" placeholder="Ex: Internet, Plano de celular, Serviços gerais..." value="${isEdit ? esc(existing.description || '') : ''}" />
         </div>
 
-        ${!isEdit ? `
+        ${!isInstallmentItem ? `
           <div class="installment-box" id="installment-box" ${currentType === 'income' ? 'hidden' : ''}>
             <div class="field-row">
               <div class="field">
-                <label for="tx-installments">Parcelas (1x a 60x)</label>
+                <label for="tx-installments">${isEdit ? 'Parcelar este valor (1x a 60x)' : 'Parcelas (1x a 60x)'}</label>
                 <input id="tx-installments" type="number" min="1" max="60" value="1" />
               </div>
               <div class="field">
@@ -445,11 +466,14 @@
       const notes = document.getElementById('tx-notes').value.trim();
       const paid = document.getElementById('tx-paid').checked;
 
-      const nInstallments = (!isEdit && currentType === 'expense' && instInput)
+      const nInstallments = (!isInstallmentItem && currentType === 'expense' && instInput)
         ? Math.max(1, Math.min(60, parseInt(instInput.value, 10) || 1))
         : 1;
 
       if (nInstallments > 1) {
+        if (isEdit) {
+          await FinApp.db.remove('transactions', existing.id);
+        }
         const mode = instMode ? instMode.value : 'installment';
         const perInstallment = mode === 'total'
           ? Math.round((amount / nInstallments) * 100) / 100
@@ -1905,6 +1929,125 @@
           state.collapsedSections[sec] = !(state.collapsedSections[sec] !== false);
           render();
         }
+      } else if (action === 'toggle-card-select') {
+        const accId = target.dataset.id;
+        state.cardSelectMode = state.cardSelectMode || {};
+        const next = !state.cardSelectMode[accId];
+        state.cardSelectMode[accId] = next;
+        if (!next) {
+          const accTxIds = new Set(state.transactions.filter((t) => t.accountId === accId).map((t) => t.id));
+          state.selectedTxIds = (state.selectedTxIds || []).filter((id) => !accTxIds.has(id));
+        }
+        render();
+      } else if (action === 'toggle-tx-select') {
+        const tid = target.dataset.id;
+        const cur = new Set(state.selectedTxIds || []);
+        if (cur.has(tid)) cur.delete(tid);
+        else cur.add(tid);
+        state.selectedTxIds = Array.from(cur);
+        render();
+      } else if (action === 'select-all-card-tx') {
+        const accId = target.dataset.id;
+        const mk = target.dataset.month;
+        const items = state.transactions.filter((t) => t.accountId === accId && t.date && t.date.startsWith(mk));
+        const cur = new Set(state.selectedTxIds || []);
+        const allSelected = items.length > 0 && items.every((it) => cur.has(it.id));
+        if (allSelected) {
+          items.forEach((it) => cur.delete(it.id));
+        } else {
+          items.forEach((it) => cur.add(it.id));
+        }
+        state.selectedTxIds = Array.from(cur);
+        render();
+      } else if (action === 'bulk-delete-tx') {
+        const ids = (state.selectedTxIds || []).slice();
+        if (!ids.length) return;
+        if (!confirm(`Excluir ${ids.length} ${ids.length === 1 ? 'lançamento selecionado' : 'lançamentos selecionados'}?`)) return;
+        for (const id of ids) {
+          await FinApp.db.remove('transactions', id);
+        }
+        state.selectedTxIds = [];
+        state.cardSelectMode = {};
+        await reloadData();
+        render();
+        showToast(`${ids.length} ${ids.length === 1 ? 'lançamento excluído' : 'lançamentos excluídos'}.`);
+      } else if (action === 'bulk-edit-tx') {
+        const ids = (state.selectedTxIds || []).slice();
+        if (!ids.length) return;
+        const html = `
+          <form class="form-stack" id="bulk-edit-form">
+            <p class="small-note" style="margin:0">Editando <strong>${ids.length}</strong> ${ids.length === 1 ? 'item selecionado' : 'itens selecionados'}. Preencha apenas o que deseja alterar:</p>
+            <div class="field">
+              <label for="bulk-account">Mover para cartão / conta</label>
+              <select id="bulk-account">
+                <option value="">(Manter atual)</option>
+                ${state.accounts.map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="field">
+              <label for="bulk-category">Alterar categoria</label>
+              <select id="bulk-category">
+                <option value="">(Manter atual)</option>
+                ${state.categories.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="field">
+              <label for="bulk-paid">Alterar status</label>
+              <select id="bulk-paid">
+                <option value="">(Manter atual)</option>
+                <option value="true">Marcar como Pago</option>
+                <option value="false">Marcar como Pendente</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="bulk-date">Alterar data (opcional)</label>
+              <input id="bulk-date" type="date" />
+            </div>
+            <div class="modal-actions">
+              <button type="button" class="btn btn-secondary" id="bulk-cancel-btn">Cancelar</button>
+              <button type="submit" class="btn btn-primary" style="flex:1">Aplicar alterações</button>
+            </div>
+          </form>
+        `;
+        openModal(`Editar ${ids.length} ${ids.length === 1 ? 'item' : 'itens'}`, html);
+        const cancelBtn = document.getElementById('bulk-cancel-btn');
+        if (cancelBtn) cancelBtn.addEventListener('click', closeModal);
+        document.getElementById('bulk-edit-form').addEventListener('submit', async (ev) => {
+          ev.preventDefault();
+          const newAcc = document.getElementById('bulk-account').value;
+          const newCat = document.getElementById('bulk-category').value;
+          const newPaid = document.getElementById('bulk-paid').value;
+          const newDate = document.getElementById('bulk-date').value;
+          if (!newAcc && !newCat && !newPaid && !newDate) {
+            showToast('Escolha ao menos um campo para alterar.');
+            return;
+          }
+          const toUpdate = [];
+          for (const id of ids) {
+            const tx = state.transactions.find((t) => t.id === id);
+            if (!tx) continue;
+            const copy = { ...tx };
+            if (newAcc) copy.accountId = newAcc;
+            if (newCat) copy.categoryId = newCat;
+            if (newPaid === 'true') copy.paid = true;
+            else if (newPaid === 'false') copy.paid = false;
+            if (newDate) copy.date = newDate;
+            toUpdate.push(copy);
+          }
+          if (toUpdate.length) await FinApp.db.putMany('transactions', toUpdate);
+          state.selectedTxIds = [];
+          state.cardSelectMode = {};
+          await reloadData();
+          closeModal();
+          render();
+          showToast(`${toUpdate.length} ${toUpdate.length === 1 ? 'item atualizado' : 'itens atualizados'}!`);
+        });
+      } else if (action === 'set-habit-amount') {
+        state.habitAmount = Math.max(1, Number(target.dataset.value) || 20);
+        render();
+      } else if (action === 'set-habit-freq') {
+        state.habitFreq = target.dataset.value || 'week';
+        render();
       } else if (action === 'open-ai') {
         if (FinApp.assistant && FinApp.assistant.open) {
           FinApp.assistant.open(state, { openModal });
@@ -1947,7 +2090,7 @@
     }
   }
 
-  const APP_VERSION = '24';
+  const APP_VERSION = '25';
   const SEEN_VERSION_KEY = 'jr_finance_seen_version';
   let splashStartedAt = 0;
   let splashTimer = null;
@@ -2015,7 +2158,7 @@
   function finishWelcomeSplash(minDurationMs) {
     const splash = document.getElementById('welcome-splash');
     if (!splash || splashDone) return;
-    const targetMs = typeof minDurationMs === 'number' ? minDurationMs : 3800;
+    const targetMs = typeof minDurationMs === 'number' ? minDurationMs : 4600;
     const elapsed = Date.now() - (splashStartedAt || Date.now());
     const wait = Math.max(0, targetMs - elapsed);
     if (splashTimer) clearTimeout(splashTimer);
@@ -2031,7 +2174,7 @@
 
   function showWelcomeSplash() {
     startWelcomeSplash();
-    finishWelcomeSplash(3800);
+    finishWelcomeSplash(4600);
   }
 
   function bindSwipeEvents() {
@@ -2163,6 +2306,114 @@
     }, true);
   }
 
+  function bindPullToRefresh() {
+    const ptr = document.getElementById('ptr-indicator');
+    const icon = document.getElementById('ptr-icon');
+    const label = document.getElementById('ptr-label');
+    if (!ptr || !icon || !label) return;
+
+    const TRIGGER_PX = 66;
+    const MAX_PX = 96;
+    let startY = 0;
+    let startX = 0;
+    let pullDist = 0;
+    let pulling = false;
+    let refreshing = false;
+
+    function canStartPull() {
+      if (refreshing) return false;
+      if (window.scrollY > 1) return false;
+      if (els.modalBackdrop && !els.modalBackdrop.hidden) return false;
+      if (els.authScreen && !els.authScreen.hidden) return false;
+      const splash = document.getElementById('welcome-splash');
+      if (splash && !splash.hidden) return false;
+      return true;
+    }
+
+    function resetPtr() {
+      ptr.classList.remove('visible', 'ready', 'spinning');
+      ptr.style.height = '';
+      icon.textContent = '↓';
+      label.textContent = 'Puxe para atualizar';
+      pullDist = 0;
+      pulling = false;
+    }
+
+    document.addEventListener('touchstart', (e) => {
+      if (e.touches.length !== 1 || !canStartPull()) return;
+      startY = e.touches[0].clientY;
+      startX = e.touches[0].clientX;
+      pullDist = 0;
+      pulling = true;
+    }, { passive: true });
+
+    document.addEventListener('touchmove', (e) => {
+      if (!pulling || refreshing || e.touches.length !== 1) return;
+      const dy = e.touches[0].clientY - startY;
+      const dx = Math.abs(e.touches[0].clientX - startX);
+      if (dy <= 0 || dx > dy) {
+        if (pullDist > 0) resetPtr();
+        return;
+      }
+      if (window.scrollY > 1) {
+        resetPtr();
+        return;
+      }
+      pullDist = Math.min(MAX_PX, dy * 0.52);
+      if (pullDist > 8) {
+        ptr.classList.add('visible');
+        ptr.style.height = `${Math.round(pullDist)}px`;
+        const ready = pullDist >= TRIGGER_PX;
+        ptr.classList.toggle('ready', ready);
+        icon.textContent = ready ? '↻' : '↓';
+        label.textContent = ready ? 'Solte para atualizar' : 'Puxe para atualizar';
+      }
+    }, { passive: true });
+
+    document.addEventListener('touchend', async () => {
+      if (!pulling || refreshing) return;
+      const shouldRefresh = pullDist >= TRIGGER_PX;
+      pulling = false;
+      if (!shouldRefresh) {
+        resetPtr();
+        return;
+      }
+      refreshing = true;
+      ptr.classList.add('visible', 'spinning');
+      ptr.classList.remove('ready');
+      ptr.style.height = '52px';
+      icon.textContent = '↻';
+      label.textContent = 'Atualizando...';
+      try {
+        if (activeSwReg && activeSwReg.update) {
+          await activeSwReg.update().catch(() => {});
+        }
+        if (state.user && FinApp.cloud) {
+          await FinApp.cloud.ensureValidSession().catch(() => {});
+          const cloudData = await FinApp.cloud.fetchAllRecords();
+          await FinApp.db.replaceLocalAll(cloudData);
+        }
+        await reloadData();
+        render();
+        showToast('App atualizado!');
+      } catch (_) {
+        showToast('Não foi possível atualizar agora.');
+      } finally {
+        refreshing = false;
+        setTimeout(resetPtr, 250);
+      }
+    });
+  }
+
+  function lockViewportZoom() {
+    // Prevent Safari iOS pinch gesture zoom
+    ['gesturestart', 'gesturechange', 'gestureend'].forEach((evt) => {
+      document.addEventListener(evt, (e) => {
+        if (e.cancelable) e.preventDefault();
+      }, { passive: false });
+    });
+  }
+
   function registerSW() {
     if (!('serviceWorker' in navigator) || (location.protocol !== 'https:' && location.protocol !== 'http:')) return;
 
@@ -2192,6 +2443,7 @@
     });
 
     navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
+      activeSwReg = reg;
       // Detect waiting or installing new version right away
       reg.addEventListener('updatefound', () => {
         const nw = reg.installing;
@@ -2258,6 +2510,8 @@
     bindAuthEvents();
     bindGlobalEvents();
     bindSwipeEvents();
+    bindPullToRefresh();
+    lockViewportZoom();
     registerSW();
 
     const session = FinApp.cloud ? await FinApp.cloud.ensureValidSession() : null;
@@ -2267,13 +2521,13 @@
     if (session) {
       await enterCloudSession(session);
       updateWelcomeSplashName();
-      finishWelcomeSplash(3800);
+      finishWelcomeSplash(4600);
     } else if (offlinePref) {
       state.offlineMode = true;
       await reloadData();
       render();
       updateWelcomeSplashName();
-      finishWelcomeSplash(3800);
+      finishWelcomeSplash(4600);
     } else {
       await reloadData();
       render();

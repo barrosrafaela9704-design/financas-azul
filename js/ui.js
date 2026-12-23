@@ -540,11 +540,15 @@
   /* ======================================================================
      Tab 3: Contas & Cartões (Roxo) — com Faturas / Parcelas Mês a Mês!
      ====================================================================== */
-  function buildAccountMonths(transactions, accountId, baseMonth) {
+  function buildAccountMonths(transactions, accountId, baseMonth, pinnedMonth) {
     const monthSet = new Set();
     // Always show 6 months starting from selected month (ex: dez, jan, fev, mar, abr, mai)
     for (let i = 0; i < 6; i++) {
       monthSet.add(FinApp.shiftMonth(baseMonth, i));
+    }
+    // Keep the currently selected month pill pinned even after deleting its last item
+    if (pinnedMonth && /^\d{4}-\d{2}$/.test(pinnedMonth)) {
+      monthSet.add(pinnedMonth);
     }
     // Include any further future months that already have installments for this card/loan
     for (const tx of transactions) {
@@ -655,9 +659,10 @@
       }
 
       if (isCardOrLoan) {
-        const months = buildAccountMonths(state.transactions, acc.id, state.currentMonth);
-        const selectedMonth = (state.selectedCardMonths && state.selectedCardMonths[acc.id] && months.includes(state.selectedCardMonths[acc.id]))
-          ? state.selectedCardMonths[acc.id]
+        const pinnedMk = state.selectedCardMonths && state.selectedCardMonths[acc.id];
+        const months = buildAccountMonths(state.transactions, acc.id, state.currentMonth, pinnedMk);
+        const selectedMonth = (pinnedMk && months.includes(pinnedMk))
+          ? pinnedMk
           : state.currentMonth;
 
         const pillsHtml = months.map((mk) => {
@@ -693,6 +698,9 @@
           .reduce((s, t) => s + (Number(t.amount) || 0), 0);
 
         const sectionLabel = acc.kind === 'loan' ? 'Parcelas por mês' : 'Faturas por mês';
+        const isSelMode = Boolean(state.cardSelectMode && state.cardSelectMode[acc.id]);
+        const selSet = new Set(state.selectedTxIds || []);
+        const selectedInCard = selectedItems.filter((it) => selSet.has(it.id));
 
         invoiceSectionHtml = `
           <div class="invoice-section">
@@ -704,8 +712,22 @@
             <div class="invoice-detail-box">
               <div class="invoice-detail-top">
                 <span style="text-transform:capitalize">${acc.kind === 'loan' ? 'Parcelas' : 'Lançamentos'} de ${esc(FinApp.formatMonthLabel(selectedMonth))}</span>
-                <span class="text-red">${FinApp.formatBRL(selectedExpTotal)}</span>
+                <span style="display:flex;align-items:center;gap:8px">
+                  <span class="text-red">${FinApp.formatBRL(selectedExpTotal)}</span>
+                  ${selectedItems.length ? `<button type="button" class="bulk-toggle-link ${isSelMode ? 'active' : ''}" data-action="toggle-card-select" data-id="${esc(acc.id)}">${isSelMode ? 'Concluir' : 'Selecionar'}</button>` : ''}
+                </span>
               </div>
+              ${isSelMode && selectedItems.length ? `
+                <div class="bulk-bar">
+                  <button type="button" class="bulk-btn" data-action="select-all-card-tx" data-id="${esc(acc.id)}" data-month="${esc(selectedMonth)}">
+                    ${selectedInCard.length === selectedItems.length ? 'Desmarcar' : 'Todos'} (${selectedInCard.length}/${selectedItems.length})
+                  </button>
+                  <div style="display:flex;gap:5px">
+                    <button type="button" class="bulk-btn edit" data-action="bulk-edit-tx" ${selectedInCard.length === 0 ? 'disabled' : ''}>Editar</button>
+                    <button type="button" class="bulk-btn del" data-action="bulk-delete-tx" ${selectedInCard.length === 0 ? 'disabled' : ''}>Excluir</button>
+                  </div>
+                </div>
+              ` : ''}
               ${selectedItems.length
                 ? selectedItems.map((it) => {
                     const isInc = it.type === 'income';
@@ -716,6 +738,16 @@
                       ? `<span class="wrong-income-tag">Entrada</span>`
                       : '';
                     const isPaid = Boolean(it.paid);
+                    const isChecked = selSet.has(it.id);
+                    if (isSelMode) {
+                      return `
+                        <button type="button" class="invoice-detail-row selectable ${isChecked ? 'selected' : ''}" data-action="toggle-tx-select" data-id="${esc(it.id)}">
+                          <span class="card-sel-check ${isChecked ? 'checked' : ''}">${isChecked ? CHECK_SVG : ''}</span>
+                          <span class="invoice-detail-name">${esc(it.description || findCat(state, it.categoryId).name)}${inst}${incTag}</span>
+                          <span class="tx-amount ${isInc ? 'income' : 'expense'}">${isInc ? '+' : ''}${FinApp.formatBRL(it.amount)}</span>
+                        </button>
+                      `;
+                    }
                     return `
                       <div class="invoice-detail-row">
                         <button
@@ -725,7 +757,7 @@
                           data-id="${esc(it.id)}"
                           aria-label="${isPaid ? 'Pago' : 'Marcar como pago'}"
                         >${CHECK_SVG}</button>
-                        <button type="button" class="invoice-row-main" data-action="edit-tx" data-id="${esc(it.id)}" title="Toque para editar ou trocar o cartão/conta">
+                        <button type="button" class="invoice-row-main" data-action="edit-tx" data-id="${esc(it.id)}" title="Toque para editar, parcelar ou trocar o cartão">
                           <span class="invoice-detail-name">${esc(it.description || findCat(state, it.categoryId).name)}${inst}${incTag}</span>
                           <span style="display:flex;align-items:center;gap:5px;flex-shrink:0">
                             ${isPaid && !isInc ? `<span class="tx-badge paid">Pago</span>` : ''}
@@ -996,6 +1028,77 @@
       topSlices.push({ name: 'Outras', color: '#94A3B8', value: restVal });
     }
 
+    // AI Financial Health Score (0-100) + Flexible Saving Habit Planner
+    const mt = calcMonthTotals(state.transactions, state.currentMonth);
+    let score = 55;
+    if (mt.income > 0) {
+      const ratio = mt.expense / mt.income;
+      if (ratio <= 0.6) score += 25;
+      else if (ratio <= 0.8) score += 16;
+      else if (ratio <= 1.0) score += 4;
+      else score -= 18;
+    } else if (mt.count > 0) {
+      score -= 10;
+    }
+    const monthsCovered = fixedMonthly > 0 ? totalSaved / fixedMonthly : (totalSaved > 0 ? 3 : 0);
+    if (monthsCovered >= 6) score += 20;
+    else if (monthsCovered >= 3) score += 14;
+    else if (monthsCovered >= 1) score += 8;
+    else if (totalSaved > 0) score += 4;
+    score = Math.max(12, Math.min(100, Math.round(score)));
+
+    const healthLabel = score >= 80 ? 'Excelente' : score >= 62 ? 'Equilibrada' : score >= 42 ? 'Em atenção' : 'Prioridade';
+    const healthColor = score >= 80 ? '#059669' : score >= 62 ? '#0D9488' : score >= 42 ? '#D97706' : '#DC2626';
+    const healthTip = score >= 80
+      ? 'Ótima disciplina! Continue protegendo sua reserva e investindo com consistência.'
+      : score >= 62
+        ? 'Você está no caminho certo. Pequenos aportes frequentes fortalecem sua segurança.'
+        : 'Sem pressão: o segredo é criar o hábito agora, mesmo começando com R$ 10 ou R$ 20.';
+
+    const habitAmount = Math.max(1, Number(state.habitAmount) || 20);
+    const habitFreq = state.habitFreq || 'week';
+    const monthlyEquiv = habitFreq === 'day' ? habitAmount * 30 : habitFreq === 'week' ? habitAmount * 4.33 : habitAmount;
+    const proj3 = monthlyEquiv * 3;
+    const proj6 = monthlyEquiv * 6;
+    const proj12 = monthlyEquiv * 12;
+    const freqLabel = habitFreq === 'day' ? 'por dia' : habitFreq === 'week' ? 'por semana' : 'por mês';
+
+    const healthCardHtml = `
+      <div class="card health-card">
+        <div class="card-header" style="margin-bottom:8px">
+          <h2 class="card-title">Saúde Financeira · JR Consultor</h2>
+          <span class="health-badge" style="background:${healthColor}18;color:${healthColor}">${healthLabel}</span>
+        </div>
+        <div class="health-top">
+          <div class="health-score-circle" style="border-color:${healthColor};color:${healthColor}">
+            <strong>${score}</strong>
+            <span>/100</span>
+          </div>
+          <p class="health-tip">${esc(healthTip)}</p>
+        </div>
+        <div class="habit-box">
+          <div class="habit-title">Construa seu hábito no seu ritmo</div>
+          <div class="habit-sub">Escolha quanto cabe no seu momento agora (comece até com R$ 10):</div>
+          <div class="habit-presets">
+            ${[10, 20, 50, 100].map((v) => `<button type="button" class="habit-pill ${habitAmount === v ? 'active' : ''}" data-action="set-habit-amount" data-value="${v}">R$ ${v}</button>`).join('')}
+            <input id="habit-custom-input" type="number" min="1" step="1" class="habit-input" placeholder="Outro" value="${[10, 20, 50, 100].includes(habitAmount) ? '' : habitAmount}" aria-label="Outro valor" />
+          </div>
+          <div class="habit-freqs">
+            <button type="button" class="habit-freq-btn ${habitFreq === 'day' ? 'active' : ''}" data-action="set-habit-freq" data-value="day">Por dia</button>
+            <button type="button" class="habit-freq-btn ${habitFreq === 'week' ? 'active' : ''}" data-action="set-habit-freq" data-value="week">Por semana</button>
+            <button type="button" class="habit-freq-btn ${habitFreq === 'month' ? 'active' : ''}" data-action="set-habit-freq" data-value="month">Por mês</button>
+          </div>
+          <div class="habit-proj-grid">
+            <div class="habit-proj-item"><span>3 meses</span><strong class="money-mask">${FinApp.formatBRL(proj3)}</strong></div>
+            <div class="habit-proj-item"><span>6 meses</span><strong class="money-mask">${FinApp.formatBRL(proj6)}</strong></div>
+            <div class="habit-proj-item highlight"><span>12 meses</span><strong class="money-mask">${FinApp.formatBRL(proj12)}</strong></div>
+          </div>
+          <div class="habit-foot">Guardando <strong class="money-mask">${FinApp.formatBRL(habitAmount)}</strong> ${freqLabel}, você transforma disciplina em patrimônio.</div>
+          <button type="button" class="btn btn-primary btn-sm btn-block" data-action="open-ai" style="margin-top:8px">Consultar JR Consultor</button>
+        </div>
+      </div>
+    `;
+
     return `
       <div class="tab-section">
         ${renderMigrationBanner(state)}
@@ -1021,6 +1124,8 @@
           ${suggested6m > 0 ? `<div class="reserve-hint">Dica: pelos seus gastos fixos (<span class="money-mask">${FinApp.formatBRL(fixedMonthly)}/mês</span>), uma reserva de 6 meses equivale a <strong>${FinApp.formatBRL(suggested6m)}</strong>.</div>` : ''}
           <button class="btn btn-primary btn-block" data-action="new-inv">＋ Novo investimento ou meta</button>
         </div>
+
+        ${healthCardHtml}
 
         <h3 class="section-subhead">Meus investimentos e objetivos (${investments.length})</h3>
         ${investmentsHtml}
@@ -1250,32 +1355,35 @@
         </div>
 
         <div class="card card-compact">
-          <div class="card-header" style="margin-bottom:8px">
+          <button type="button" class="cat-accordion-toggle" data-action="toggle-section" data-section="backup" aria-expanded="${!(sec.backup !== false)}">
             <h2 class="card-title">Backup e dados</h2>
-          </div>
-          <div class="settings-group-list">
-            <button class="setting-btn" data-action="export-pdf">
-              <div>
-                Exportar relatório completo (PDF)
-                <small>Resumo, metas, patrimônio, orçamento e gráfico verde/vermelho</small>
-              </div>
-              <span>PDF</span>
-            </button>
-            <button class="setting-btn" data-action="load-demo">
-              <div>
-                Carregar dados de exemplo
-                <small>Útil para testar gráficos e faturas</small>
-              </div>
-              <span>${FinApp.UI_ICONS.sparkles}</span>
-            </button>
-            <button class="setting-btn danger" data-action="reset-all">
-              <div>
-                Apagar todos os lançamentos
-                <small>Mantém suas categorias e bancos padrão</small>
-              </div>
-              <span>${FinApp.UI_ICONS.trash}</span>
-            </button>
-          </div>
+            <span class="cat-chev">${sec.backup !== false ? CHEV_DOWN : CHEV_UP}</span>
+          </button>
+          ${sec.backup === false ? `
+            <div class="settings-group-list" style="margin-top:10px">
+              <button class="setting-btn" data-action="export-pdf">
+                <div>
+                  Exportar relatório completo (PDF)
+                  <small>Resumo, metas, patrimônio, orçamento e gráfico verde/vermelho</small>
+                </div>
+                <span>PDF</span>
+              </button>
+              <button class="setting-btn" data-action="load-demo">
+                <div>
+                  Carregar dados de exemplo
+                  <small>Útil para testar gráficos e faturas</small>
+                </div>
+                <span>${FinApp.UI_ICONS.sparkles}</span>
+              </button>
+              <button class="setting-btn danger" data-action="reset-all">
+                <div>
+                  Apagar todos os lançamentos
+                  <small>Mantém suas categorias e bancos padrão</small>
+                </div>
+                <span>${FinApp.UI_ICONS.trash}</span>
+              </button>
+            </div>
+          ` : ''}
         </div>
 
         <div class="card card-compact account-compact-card">
@@ -1299,26 +1407,31 @@
         </div>
 
         ${isAdmin ? `
-        <div class="card">
-          <div class="card-header">
+        <div class="card card-compact">
+          <button type="button" class="cat-accordion-toggle" data-action="toggle-section" data-section="roadmap" aria-expanded="${!(sec.roadmap !== false)}">
             <h2 class="card-title">Evolução do JR Finance</h2>
-          </div>
-          <div class="roadmap-item">
-            <span class="roadmap-badge done">Etapa 1</span>
-            <span>Resumo verde/vermelho, extrato, categorias de casa, bancos, histórico e backup local (PWA).</span>
-          </div>
-          <div class="roadmap-item">
-            <span class="roadmap-badge done">Etapa 2</span>
-            <span>Contas fixas recorrentes (salário, casa), formas de pagamento, limites/datas dos cartões e empréstimo.</span>
-          </div>
-          <div class="roadmap-item">
-            <span class="roadmap-badge done">Etapa 3</span>
-            <span>Aba Metas com cofre de reserva de emergência, orçamento mensal por categoria e gráfico de rosca.</span>
-          </div>
-          <div class="roadmap-item">
-            <span class="roadmap-badge done">Etapa 4</span>
-            <span>Importação de extrato CSV, OFX e PDF com prévia, categorias automáticas e filtro de duplicados.</span>
-          </div>
+            <span class="cat-chev">${sec.roadmap !== false ? CHEV_DOWN : CHEV_UP}</span>
+          </button>
+          ${sec.roadmap === false ? `
+            <div style="margin-top:10px">
+              <div class="roadmap-item">
+                <span class="roadmap-badge done">Etapa 1</span>
+                <span>Resumo verde/vermelho, extrato, categorias de casa, bancos, histórico e backup local (PWA).</span>
+              </div>
+              <div class="roadmap-item">
+                <span class="roadmap-badge done">Etapa 2</span>
+                <span>Contas fixas recorrentes (salário, casa), formas de pagamento, limites/datas dos cartões e empréstimo.</span>
+              </div>
+              <div class="roadmap-item">
+                <span class="roadmap-badge done">Etapa 3</span>
+                <span>Aba Metas com cofre de reserva de emergência, orçamento mensal por categoria e gráfico de rosca.</span>
+              </div>
+              <div class="roadmap-item">
+                <span class="roadmap-badge done">Etapa 4</span>
+                <span>Importação de extrato CSV, OFX e PDF com prévia, categorias automáticas e filtro de duplicados.</span>
+              </div>
+            </div>
+          ` : ''}
         </div>
         ` : ''}
       </div>

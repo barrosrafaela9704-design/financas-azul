@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#0B2A4A" id="meta-theme-color" />
   <meta name="description" content="Controle financeiro pessoal, cartões, empréstimos e reserva de emergência — 100% no seu celular." />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -22,15 +22,6 @@
     <!-- Top Header -->
     <header class="app-header">
       <div class="header-inner header-centered">
-        <button class="header-action-btn header-ai-float" id="btn-open-ai" data-action="open-ai" title="JR Consultor · IA" aria-label="Abrir JR Consultor">
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="m12 3 1.9 5.3L19.2 10l-5.3 1.8L12 17l-1.9-5.2L4.8 10l5.3-1.7Z"/>
-            <path d="M19 3v3"/>
-            <path d="M20.5 4.5h-3"/>
-          </svg>
-          <span>IA</span>
-        </button>
-
         <div class="brand-banner-wrap">
           <img src="./icons/logo-light.png" alt="JR Finance" class="brand-hero-logo" />
           <div class="header-gold-rule" aria-hidden="true"></div>
@@ -72,10 +63,28 @@
       <button type="button" class="update-banner-btn" id="update-banner-btn">Atualizar</button>
     </div>
 
+    <!-- Pull-to-refresh indicator -->
+    <div class="ptr-indicator" id="ptr-indicator" aria-hidden="true">
+      <div class="ptr-pill">
+        <span class="ptr-icon" id="ptr-icon">↓</span>
+        <span id="ptr-label">Puxe para atualizar</span>
+      </div>
+    </div>
+
     <!-- Main Scrollable Content -->
     <main class="app-main" id="app-main" tabindex="-1">
       <!-- Dynamic tab content rendered by js/ui.js -->
     </main>
+
+    <!-- Floating AI Consultant Button (JR Consultor) -->
+    <button class="fab-ai" id="btn-open-ai" data-action="open-ai" aria-label="Abrir JR Consultor" title="JR Consultor · IA">
+      <span class="fab-ai-ring" aria-hidden="true"></span>
+      <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="m12 3 2.1 5.6L20 10.7l-5.9 2.1L12 18.5l-2.1-5.7L4 10.7l5.9-2.1Z"/>
+        <path d="M19 3.5v3"/>
+        <path d="M20.5 5h-3"/>
+      </svg>
+    </button>
 
     <!-- Floating Action Button -->
     <button class="fab" id="btn-new-tx" aria-label="Novo lançamento" title="Novo lançamento">
@@ -238,8 +247,8 @@
     </div>
   </div>
 
-  <!-- Welcome Splash Screen (shown on app open for ~3.8s before Resumo) -->
-  <div class="welcome-splash" id="welcome-splash" hidden aria-label="Boas-vindas">
+  <!-- Welcome Splash Screen (staggered ~4.5s intro, no flash) -->
+  <div class="welcome-splash" id="welcome-splash" hidden style="background:#0B2A4A" aria-label="Boas-vindas">
     <div class="welcome-splash-glow" aria-hidden="true"></div>
     <div class="welcome-splash-inner">
       <img src="./icons/logo-light.png" alt="JR Finance" class="welcome-splash-logo" />
@@ -250,6 +259,14 @@
       <div class="welcome-splash-bar" aria-hidden="true"><span></span></div>
     </div>
   </div>
+  <script>
+    try {
+      if (localStorage.getItem('financas_azul_auth_session_v1') || localStorage.getItem('financas_azul_offline_mode_v1') === '1') {
+        var sp = document.getElementById('welcome-splash');
+        if (sp) sp.hidden = false;
+      }
+    } catch (_) {}
+  </script>
 
   <!-- Printable PDF report container (only visible during window.print()) -->
   <div id="print-report-root" aria-hidden="true"></div>

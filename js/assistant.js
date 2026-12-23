@@ -225,7 +225,7 @@
     const history = [
       {
         role: 'ai',
-        text: `${hello} Sou o **JR Consultor**, sua consultoria financeira exclusiva dentro do app. Posso analisar seu mês, faturas, reserva e tirar dúvidas de finanças.`
+        text: `${hello} Sou o **JR Consultor**, sua consultoria financeira personalizada para decisões mais inteligentes. Posso analisar seu mês, faturas, saúde financeira e tirar dúvidas sobre metas e investimentos.`
       }
     ];
 
