@@ -2470,6 +2470,98 @@ button {
   white-space: nowrap;
 }
 
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.header-inner.header-centered {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-top: 2px;
+}
+
+.brand-banner-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.brand-banner-card {
+  background: #FFFFFF;
+  border-radius: 18px;
+  padding: 8px 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.18), 0 0 0 1px rgba(212, 168, 67, 0.28);
+  max-width: 240px;
+  width: 100%;
+}
+
+.brand-banner-img {
+  height: 58px;
+  width: auto;
+  max-width: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.app-subtitle.banner-subtitle {
+  margin: 0;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  opacity: 0.9;
+  text-align: center;
+}
+
+.header-install-float {
+  position: absolute;
+  right: 0;
+  top: 0;
+  padding: 6px 10px;
+  font-size: 0.73rem;
+}
+
+.auth-banner {
+  background: #FFFFFF;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 10px 6px;
+}
+
+.auth-banner-img {
+  width: 210px;
+  max-width: 82%;
+  height: auto;
+  display: block;
+  object-fit: contain;
+}
+
+.auth-gold-rule {
+  width: 44px;
+  height: 2px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent 0%, #D4A843 50%, transparent 100%);
+  margin: 8px auto 10px;
+}
+
 /* Larger screens */
 @media (min-width: 600px) {
   .modal-backdrop { align-items: center; padding: 20px; }
