@@ -9,8 +9,8 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="RJ Control" />
   <link rel="manifest" href="./manifest.webmanifest" />
-  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
-  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -23,12 +23,8 @@
     <header class="app-header">
       <div class="header-inner">
         <div class="brand-row">
-          <div class="brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M19 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>
-              <path d="M21 12H16a2 2 0 0 0 0 4h5v-4Z"/>
-              <circle cx="16.5" cy="14" r=".75" fill="currentColor" stroke="none"/>
-            </svg>
+          <div class="brand-mark brand-logo-img" aria-hidden="true">
+            <img src="./icons/logo-badge.png" alt="" width="40" height="40" />
           </div>
           <div>
             <h1 class="app-title" id="header-title">RJ Control</h1>
@@ -172,12 +168,8 @@
   <div class="auth-screen" id="auth-screen" hidden>
     <div class="auth-card">
       <div class="auth-brand">
-        <div class="auth-logo" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M19 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>
-            <path d="M21 12H16a2 2 0 0 0 0 4h5v-4Z"/>
-            <circle cx="16.5" cy="14" r=".75" fill="currentColor" stroke="none"/>
-          </svg>
+        <div class="auth-logo auth-logo-img" aria-hidden="true">
+          <img src="./icons/logo-badge.png" alt="RJ Control" width="84" height="84" />
         </div>
         <h1>RJ Control</h1>
         <p>Suas finanças pessoais, cartões e metas salvos com segurança na nuvem.</p>

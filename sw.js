@@ -1,4 +1,4 @@
-const CACHE_NAME = 'financas-azul-v12';
+const CACHE_NAME = 'financas-azul-v13';
 const ASSETS = [
   './',
   './index.html',
@@ -9,9 +9,10 @@ const ASSETS = [
   './js/db.js',
   './js/ui.js',
   './js/app.js',
-  './icons/icon.svg',
   './icons/icon-192.png',
-  './icons/icon-512.png'
+  './icons/icon-512.png',
+  './icons/apple-touch-icon.png',
+  './icons/logo-badge.png'
 ];
 
 self.addEventListener('install', (event) => {
