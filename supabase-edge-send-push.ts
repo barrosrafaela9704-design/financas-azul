@@ -92,6 +92,7 @@ Deno.serve(async (req) => {
     });
 
     let sent = 0;
+    let lastError = '';
     const staleIds: string[] = [];
 
     await Promise.all(
@@ -106,7 +107,9 @@ Deno.serve(async (req) => {
           );
           sent++;
         } catch (err) {
-          const statusCode = (err as { statusCode?: number })?.statusCode;
+          const e = err as { statusCode?: number; body?: string; message?: string };
+          const statusCode = e?.statusCode;
+          lastError = `${statusCode || 'ERR'}: ${e?.body || e?.message || 'Falha ao enviar'}`.slice(0, 140);
           if (statusCode === 404 || statusCode === 410) {
             staleIds.push(sub.id);
           }
@@ -119,7 +122,7 @@ Deno.serve(async (req) => {
     }
 
     return new Response(
-      JSON.stringify({ sent, total: (subs || []).length, removed: staleIds.length }),
+      JSON.stringify({ sent, total: (subs || []).length, removed: staleIds.length, lastError }),
       { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
   } catch (err) {

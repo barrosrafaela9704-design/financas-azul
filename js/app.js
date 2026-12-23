@@ -189,7 +189,13 @@
         if (btn) { btn.disabled = true; btn.textContent = 'Enviando...'; }
         try {
           const res = await FinApp.push.sendBroadcast(title, body);
-          showToast(`Enviado para ${res.sent || 0} de ${res.total || 0} aparelhos!`);
+          if (res.total === 0) {
+            showToast('Nenhum aparelho inscrito ainda no Supabase.');
+          } else if (res.sent === 0 && res.lastError) {
+            showToast(`Falha no envio: ${res.lastError}`);
+          } else {
+            showToast(`Enviado para ${res.sent || 0} de ${res.total || 0} aparelhos!`);
+          }
           document.getElementById('push-body').value = '';
         } catch (err) {
           showToast((err && err.message) || 'Erro ao enviar notificação.');
@@ -1709,6 +1715,7 @@
         if (authMode === 'login') {
           const session = await FinApp.cloud.signIn(email, password);
           await enterCloudSession(session);
+          setupAutoPushSubscription();
           showWelcomeSplash();
           showToast('Bem-vindo(a)!');
         } else if (authMode === 'signup') {
@@ -1720,6 +1727,7 @@
             showAuthMsg('success', 'Conta criada! Verifique seu e-mail para confirmar o cadastro e depois clique em Entrar.');
           } else {
             await enterCloudSession(result.session);
+            setupAutoPushSubscription();
             if (fullName || chosenGreeting) {
               const prof = { greeting: chosenGreeting, name: fullName };
               await FinApp.db.putSetting('user-profile', prof);
@@ -2287,7 +2295,7 @@
     }
   }
 
-  const APP_VERSION = '33';
+  const APP_VERSION = '34';
   const SEEN_VERSION_KEY = 'jr_finance_seen_version';
   let splashStartedAt = 0;
   let splashTimer = null;
@@ -2842,7 +2850,9 @@
       try {
         await FinApp.push.subscribe();
         state.pushSubscribed = true;
-      } catch (_) {}
+      } catch (err) {
+        console.warn('JR Finance push subscribe:', err);
+      }
     };
 
     // If user already granted permission previously, silently ensure subscription is saved

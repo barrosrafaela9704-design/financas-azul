@@ -20,6 +20,7 @@ alter table public.push_subscriptions enable row level security;
 
 revoke all on table public.push_subscriptions from anon;
 grant select, insert, update, delete on table public.push_subscriptions to authenticated;
+grant select, delete on table public.push_subscriptions to service_role;
 
 drop policy if exists "push_subs_select_own" on public.push_subscriptions;
 create policy "push_subs_select_own"
