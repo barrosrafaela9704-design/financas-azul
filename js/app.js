@@ -1816,6 +1816,18 @@
     });
 
     document.getElementById('btn-new-tx').addEventListener('click', () => openTxModal(null, 'expense'));
+    const sidebarToggle = document.getElementById('btn-toggle-sidebar');
+    if (sidebarToggle) {
+      try {
+        if (localStorage.getItem('jr_finance_sidebar_collapsed_v1') === '1') {
+          document.body.classList.add('sidebar-collapsed');
+        }
+      } catch (_) {}
+      sidebarToggle.addEventListener('click', () => {
+        const collapsed = document.body.classList.toggle('sidebar-collapsed');
+        try { localStorage.setItem('jr_finance_sidebar_collapsed_v1', collapsed ? '1' : '0'); } catch (_) {}
+      });
+    }
     const aiBtn = document.getElementById('btn-open-ai');
     if (aiBtn) {
       let aiMoved = false;
@@ -2341,7 +2353,7 @@
     }
   }
 
-  const APP_VERSION = '42';
+  const APP_VERSION = '43';
   const SEEN_VERSION_KEY = 'jr_finance_seen_version';
   let splashStartedAt = 0;
   let splashTimer = null;

@@ -94,13 +94,16 @@
       </svg>
     </button>
 
-    <!-- Bottom Tab Bar (becomes dark executive sidebar on Desktop >= 1080px!) -->
+    <!-- Bottom Tab Bar (becomes collapsible harmonized sidebar on Desktop >= 1080px!) -->
     <nav class="bottom-nav" aria-label="Menu principal">
-      <div class="sidebar-brand" aria-hidden="true">
-        <img src="./icons/logo-light.png" alt="JR Finance" class="sidebar-brand-logo" />
-        <div class="sidebar-brand-rule"></div>
+      <div class="sidebar-brand">
+        <img src="./icons/jr-mark-light.png" alt="JR" class="sidebar-brand-logo" />
+        <button type="button" class="sidebar-toggle-btn" id="btn-toggle-sidebar" aria-label="Recolher ou expandir menu" title="Recolher / expandir menu">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+        </button>
       </div>
-      <button class="nav-item active" data-target="resumo">
+      <div class="sidebar-brand-rule" aria-hidden="true"></div>
+      <button class="nav-item active" data-target="resumo" title="Resumo">
         <span class="nav-icon-wrap">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
             <rect x="3" y="3" width="7" height="9" rx="2"/>
@@ -112,7 +115,7 @@
         <span class="nav-label">Resumo</span>
       </button>
 
-      <button class="nav-item" data-target="lancamentos">
+      <button class="nav-item" data-target="lancamentos" title="Extrato">
         <span class="nav-icon-wrap">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
             <path d="M8 6h13"/>
@@ -126,7 +129,7 @@
         <span class="nav-label">Extrato</span>
       </button>
 
-      <button class="nav-item" data-target="contas">
+      <button class="nav-item" data-target="contas" title="Contas">
         <span class="nav-icon-wrap">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
             <rect x="2" y="5" width="20" height="14" rx="2.5"/>
@@ -137,7 +140,7 @@
         <span class="nav-label">Contas</span>
       </button>
 
-      <button class="nav-item" data-target="metas">
+      <button class="nav-item" data-target="metas" title="Metas">
         <span class="nav-icon-wrap">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="9"/>
@@ -148,7 +151,7 @@
         <span class="nav-label">Metas</span>
       </button>
 
-      <button class="nav-item" data-target="historico">
+      <button class="nav-item" data-target="historico" title="Meses">
         <span class="nav-icon-wrap">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
             <path d="M3 3v18h18"/>
@@ -160,7 +163,7 @@
         <span class="nav-label">Meses</span>
       </button>
 
-      <button class="nav-item" data-target="ajustes">
+      <button class="nav-item" data-target="ajustes" title="Ajustes">
         <span class="nav-icon-wrap">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="3"/>
