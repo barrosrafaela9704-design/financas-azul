@@ -3176,17 +3176,19 @@ body.values-hidden .history-month-sub {
     padding: 18px 10px 24px;
   }
   .sidebar-brand {
+    position: relative;
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    padding: 4px 4px 10px;
-    gap: 6px;
+    justify-content: center;
+    padding: 6px 34px 10px;
+    min-height: 54px;
   }
   body.sidebar-collapsed .sidebar-brand {
     flex-direction: column;
     justify-content: center;
-    gap: 10px;
+    gap: 8px;
     padding: 4px 0 10px;
+    min-height: 0;
   }
   .sidebar-brand-logo {
     height: 44px;
@@ -3200,6 +3202,10 @@ body.values-hidden .history-month-sub {
     height: 30px;
   }
   .sidebar-toggle-btn {
+    position: absolute;
+    right: 2px;
+    top: 50%;
+    transform: translateY(-50%);
     width: 28px;
     height: 28px;
     border-radius: 8px;
@@ -3216,6 +3222,7 @@ body.values-hidden .history-month-sub {
     color: #FFFFFF;
   }
   body.sidebar-collapsed .sidebar-toggle-btn {
+    position: static;
     transform: rotate(180deg);
   }
   .sidebar-brand-rule {
@@ -3701,18 +3708,18 @@ body.values-hidden .history-month-sub {
   width: 28px;
   height: 28px;
   border-radius: 50%;
-  background: #FFFFFF;
-  border: 1.5px solid rgba(201, 151, 0, 0.55);
+  background: #0B2A4A;
+  border: 1.5px solid rgba(232, 201, 111, 0.72);
   display: grid;
   place-items: center;
   flex-shrink: 0;
   overflow: hidden;
-  padding: 2px;
+  padding: 0;
 }
 .ai-avatar-img {
   width: 100%;
   height: 100%;
-  object-fit: contain;
+  object-fit: cover;
   display: block;
 }
 .ai-bubble {

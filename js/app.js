@@ -2353,7 +2353,7 @@
     }
   }
 
-  const APP_VERSION = '43';
+  const APP_VERSION = '44';
   const SEEN_VERSION_KEY = 'jr_finance_seen_version';
   let splashStartedAt = 0;
   let splashTimer = null;
