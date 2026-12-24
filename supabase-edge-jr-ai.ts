@@ -1,4 +1,4 @@
-// Supabase Edge Function: jr-ai (Google Gemini ao vivo — resposta rápida ~1s!)
+// Supabase Edge Function: jr-ai (Google Gemini ao vivo — rápido, fluido e sem cortes!)
 import { createClient } from 'npm:@supabase/supabase-js@2.49.4';
 
 const corsHeaders = {
@@ -7,54 +7,53 @@ const corsHeaders = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS'
 };
 
-async function callGemini(apiKey: string, model: string, payload: Record<string, unknown>) {
-  const body = model.includes('2.5-flash') && !model.includes('lite')
-    ? {
-        ...payload,
-        generationConfig: {
-          ...(payload.generationConfig as Record<string, unknown>),
-          thinkingConfig: { thinkingBudget: 0 }
-        }
-      }
-    : payload;
+async function callGemini(apiKey: string, model: string, payload: Record<string, unknown>, timeoutMs = 8000) {
+  const genCfg: Record<string, unknown> = {
+    ...(payload.generationConfig as Record<string, unknown>),
+    maxOutputTokens: 1400
+  };
+  if (model.includes('2.5-flash') && !model.includes('lite')) {
+    genCfg.thinkingConfig = { thinkingBudget: 0 };
+  }
+  const body = { ...payload, generationConfig: genCfg };
 
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': apiKey
-      },
-      body: JSON.stringify(body)
-    }
-  );
-  const data = await res.json().catch(() => ({}));
-  const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-  return { ok: res.ok && Boolean(txt), status: res.status, text: txt, error: data?.error?.message || '' };
-}
-
-async function discoverModels(apiKey: string): Promise<string[]> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=100', {
-      headers: { 'x-goog-api-key': apiKey }
-    });
-    if (!res.ok) return [];
-    const data = await res.json();
-    return (data?.models || [])
-      .filter((m: { name?: string; supportedGenerationMethods?: string[] }) =>
-        Array.isArray(m.supportedGenerationMethods) &&
-        m.supportedGenerationMethods.includes('generateContent') &&
-        typeof m.name === 'string' &&
-        m.name.includes('gemini') &&
-        !m.name.includes('tts') &&
-        !m.name.includes('image') &&
-        !m.name.includes('embedding') &&
-        !m.name.includes('audio')
-      )
-      .map((m: { name: string }) => m.name.replace(/^models\//, ''));
-  } catch (_) {
-    return [];
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey
+        },
+        body: JSON.stringify(body),
+        signal: ctrl.signal
+      }
+    );
+    clearTimeout(timer);
+    const data = await res.json().catch(() => ({}));
+    const parts = data?.candidates?.[0]?.content?.parts || [];
+    const txt = parts
+      .filter((p: { thought?: boolean; text?: string }) => !p.thought && typeof p.text === 'string')
+      .map((p: { text: string }) => p.text)
+      .join('')
+      .trim();
+    return {
+      ok: res.ok && Boolean(txt),
+      status: res.status,
+      text: txt,
+      error: data?.error?.message || ''
+    };
+  } catch (err) {
+    clearTimeout(timer);
+    return {
+      ok: false,
+      status: 0,
+      text: '',
+      error: (err as Error)?.name === 'AbortError' ? 'timeout' : String((err as Error)?.message || err)
+    };
   }
 }
 
@@ -92,13 +91,12 @@ Deno.serve(async (req) => {
 
     const { question, context, history } = await req.json();
     const systemPrompt =
-      'Você é o JR Consultor, o consultor financeiro pessoal do app JR Finance. Converse em português do Brasil de um jeito natural, leve, humano, inteligente e acolhedor — exatamente como uma conversa real com um especialista de confiança no WhatsApp ou no Gemini. ' +
-      'NÃO seja robótico: não repita a pergunta do cliente entre aspas, não use sempre o mesmo modelo de tópicos, e varie o tom conforme o momento da conversa (respostas curtas para perguntas simples, análise mais completa quando pedirem). ' +
-      'Use os dados financeiros reais do cliente abaixo de forma orgânica e só cite os números que realmente ajudam na resposta. ' +
-      'Quando o cliente fechar no vermelho ou quiser juntar dinheiro, dê sugestões práticas, realistas e sem julgamento (inclusive começar com R$ 10 ou R$ 20 se o orçamento estiver apertado). Pode usar **negrito** com moderação para destacar valores.\n\n' +
-      'PANORAMA ATUAL DO CLIENTE (JR Finance):\n' + String(context || 'Sem lançamentos registrados ainda.');
+      'Você é o JR Consultor, consultor financeiro pessoal do app JR Finance. Converse em português do Brasil de forma natural, leve, direta e acolhedora — como uma conversa real com um amigo que entende muito de finanças. ' +
+      'NÃO seja robótico: não repita a pergunta do cliente entre aspas, não force tópicos fixos e responda no tamanho ideal para cada pergunta. ' +
+      'Use os dados reais do cliente abaixo de forma orgânica. Quando estiver no vermelho, ajude com caminhos práticos, realistas e sem julgamento (incluindo micro-hábitos como R$ 10/semana quando fizer sentido). Complete sempre as frases até o fim e use **negrito** com moderação.\n\n' +
+      'DADOS ATUAIS DO CLIENTE:\n' + String(context || 'Sem lançamentos ainda.');
 
-    const rawHistory = Array.isArray(history) ? history.slice(-10) : [];
+    const rawHistory = Array.isArray(history) ? history.slice(-8) : [];
     const firstUserIdx = rawHistory.findIndex((m: { role: string }) => m.role === 'user');
     const cleanHistory = firstUserIdx >= 0 ? rawHistory.slice(firstUserIdx) : [];
     const contents = [
@@ -112,17 +110,15 @@ Deno.serve(async (req) => {
     const payload = {
       systemInstruction: { parts: [{ text: systemPrompt }] },
       contents,
-      generationConfig: { temperature: 0.78, maxOutputTokens: 520 }
+      generationConfig: { temperature: 0.72, maxOutputTokens: 1400 }
     };
 
-    // Fast path: try current fast models directly (no extra discovery round-trip!)
-    const fastModels = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-flash-latest'];
+    // Prioritize fastest non-thinking model first (~0.8-1.5s!)
+    const models = ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-flash-latest'];
     const errors: string[] = [];
-    let tried = new Set<string>();
 
-    for (const model of fastModels) {
-      tried.add(model);
-      const r = await callGemini(geminiKey, model, payload);
+    for (const model of models) {
+      const r = await callGemini(geminiKey, model, payload, 8000);
       if (r.ok) {
         return new Response(JSON.stringify({ reply: r.text, model }), {
           status: 200,
@@ -130,26 +126,7 @@ Deno.serve(async (req) => {
         });
       }
       errors.push(`${model}(${r.status}): ${r.error || 'erro'}`);
-      // If key itself is invalid (401/403), don't waste time retrying
       if (r.status === 401 || r.status === 403) break;
-    }
-
-    // Fallback: auto-discover any other live Gemini model on this key
-    if (!errors[0]?.includes('(401)') && !errors[0]?.includes('(403)')) {
-      const discovered = await discoverModels(geminiKey);
-      for (const model of discovered) {
-        if (tried.has(model)) continue;
-        tried.add(model);
-        const r = await callGemini(geminiKey, model, payload);
-        if (r.ok) {
-          return new Response(JSON.stringify({ reply: r.text, model }), {
-            status: 200,
-            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
-          });
-        }
-        errors.push(`${model}(${r.status}): ${r.error || 'erro'}`);
-        if (tried.size >= 5) break;
-      }
     }
 
     return new Response(JSON.stringify({ error: errors[0] || 'Resposta vazia da IA' }), {

@@ -193,8 +193,8 @@
       }
     }
 
-    // 2. Full financial diagnosis / Cut plan ("fechei no vermelho", "como fechei o mês", "onde cortar", "analise minhas finanças")
-    if (/vermelho|fechei|fechamento|resultado|como fiquei|como estou|resumo|saldo|cortar|corte|analis|diagnostic|como poupar|sobrou|faltou|salvar|plano|me ajuda|ajude|detalha/.test(q) || (ctx.lastTopic === 'diagnosis' && /^(sim|claro|pode|quero|detalha)/.test(q))) {
+    // 2. Full financial diagnosis / Cut plan ("fechei no vermelho", "fecho no vermelho", "onde cortar", "resolver a falta")
+    if (/vermel+ho|fech[aeo]|fechamento|resultado|debito|deficit|falta|como fiquei|como estou|resumo|saldo|cortar|corte|analis|diagnostic|como poupar|sobrou|salvar|resolver|plano|me ajuda|ajude|detalha/.test(q) || (ctx.lastTopic === 'diagnosis' && /^(sim|claro|pode|quero|detalha)/.test(q))) {
       ctx.lastTopic = 'diagnosis';
       if (t.count === 0) {
         return {
@@ -368,7 +368,7 @@
       if (!session || !session.access_token) return { error: 'Entre na sua conta para usar a IA ao vivo.' };
       const snap = buildFinancialSnapshot(state);
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 25000);
+      const timer = setTimeout(() => ctrl.abort(), 16000);
       const res = await fetch(`${SUPABASE_URL}/functions/v1/jr-ai`, {
         method: 'POST',
         headers: {
@@ -393,7 +393,7 @@
         console.warn('JR Consultor (Gemini):', res.status, msg);
         return { error: msg };
       }
-      if (data && data.reply) return { text: data.reply, chips: [], live: true };
+      if (data && data.reply) return { text: data.reply, model: data.model || 'Gemini', chips: [], live: true };
       return { error: 'Resposta vazia do servidor.' };
     } catch (err) {
       const msg = err && err.name === 'AbortError' ? 'Tempo esgotado.' : String((err && err.message) || err);
@@ -477,7 +477,7 @@
       const remote = await tryRemoteAI(clean, state, history);
       const statusEl = document.getElementById('ai-status-line');
       if (remote && remote.live) {
-        if (statusEl) statusEl.textContent = 'JR Consultor · IA ao vivo (Gemini)';
+        if (statusEl) statusEl.textContent = `JR Consultor · IA ao vivo (${remote.model || 'Gemini'})`;
         history.push({ role: 'ai', text: remote.text });
         activeChips = [];
         renderChips();
