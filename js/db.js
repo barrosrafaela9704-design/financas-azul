@@ -12,6 +12,7 @@
   let recurringInLocalStorage = false;
   let cloudSyncEnabled = false;
   let onCloudError = null;
+  let localWriteCounter = 0;
 
   function setCloudSync(enabled, errorHandler) {
     cloudSyncEnabled = Boolean(enabled);
@@ -221,6 +222,7 @@
   }
 
   function put(storeName, item) {
+    localWriteCounter++;
     return putLocal(storeName, item).then((saved) => {
       fireCloud(FinApp.cloud.upsertRecords(storeName, [item]));
       return saved;
@@ -260,6 +262,7 @@
   }
 
   function putMany(storeName, items) {
+    localWriteCounter++;
     return putManyLocal(storeName, items).then(() => {
       fireCloud(FinApp.cloud.upsertRecords(storeName, items));
     });
@@ -286,6 +289,7 @@
   }
 
   function remove(storeName, id) {
+    localWriteCounter++;
     return removeLocal(storeName, id).then(() => {
       fireCloud(FinApp.cloud.deleteRecord(storeName, id));
     });
@@ -311,6 +315,7 @@
   }
 
   function clear(storeName) {
+    localWriteCounter++;
     return clearLocal(storeName).then(() => {
       fireCloud(FinApp.cloud.clearStore(storeName));
     });
@@ -450,6 +455,7 @@
     replaceLocalAll,
     pushSnapshotToCloud,
     clearAllLocal,
+    getLocalWriteCounter: () => localWriteCounter,
     isFallback: () => useFallback
   };
 })();

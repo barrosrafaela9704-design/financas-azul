@@ -1,4 +1,4 @@
-const APP_VERSION = '35';
+const APP_VERSION = '37';
 const CACHE_NAME = `jr-finance-v${APP_VERSION}`;
 const ASSETS = [
   './',
@@ -49,6 +49,19 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+function fetchWithTimeout(req, ms) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('timeout')), ms);
+    fetch(req).then((res) => {
+      clearTimeout(timer);
+      resolve(res);
+    }).catch((err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
+  });
+}
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
@@ -56,26 +69,30 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // Network-first for HTML navigation so updates arrive immediately on every client phone
-  const isHtml = req.mode === 'navigate' || url.pathname.endsWith('.html') || url.pathname === '/';
-  if (isHtml) {
+  // Stale-while-revalidate for icons/images/manifest so logo renders in 0ms on splash!
+  const isStaticAsset = /\.(png|jpg|jpeg|svg|webp|ico|webmanifest)$/i.test(url.pathname);
+  if (isStaticAsset) {
     event.respondWith(
-      fetch(req, { cache: 'no-store' })
-        .then((res) => {
-          if (res && res.status === 200) {
-            const copy = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
-          }
-          return res;
+      caches.open(CACHE_NAME).then((cache) =>
+        cache.match(req).then((cached) => {
+          const networkPromise = fetch(req).then((res) => {
+            if (res && res.status === 200) cache.put(req, res.clone());
+            return res;
+          }).catch(() => cached);
+          return cached || networkPromise;
         })
-        .catch(() => caches.match(req).then((c) => c || caches.match('./index.html')))
+      )
     );
     return;
   }
 
-  // Network-first for JS/CSS/manifest so code changes propagate smoothly while still working offline
+  // Network-first with fast 2.2s timeout fallback to cache for HTML/CSS/JS
+  // (updates arrive immediately on good connections, zero hang on slow 4G!)
+  const isHtml = req.mode === 'navigate' || url.pathname.endsWith('.html') || url.pathname === '/';
+  const netReq = isHtml ? new Request(req.url, { cache: 'no-store' }) : req;
+
   event.respondWith(
-    fetch(req)
+    fetchWithTimeout(netReq, 2200)
       .then((res) => {
         if (res && res.status === 200) {
           const copy = res.clone();
@@ -83,7 +100,7 @@ self.addEventListener('fetch', (event) => {
         }
         return res;
       })
-      .catch(() => caches.match(req))
+      .catch(() => caches.match(req).then((c) => c || (isHtml ? caches.match('./index.html') : undefined)))
   );
 });
 

@@ -358,7 +358,7 @@
         </div>
 
         <label class="checkbox-row">
-          <input id="tx-paid" type="checkbox" ${(isEdit ? existing.paid !== false : defaultDate <= FinApp.todayISO()) ? 'checked' : ''} />
+          <input id="tx-paid" type="checkbox" ${(isEdit ? Boolean(existing.paid) : defaultDate <= FinApp.todayISO()) ? 'checked' : ''} />
           <span id="tx-paid-label">${currentType === 'income' ? 'Recebido' : 'Pago'}</span>
         </label>
 
@@ -1600,30 +1600,26 @@
     }
   }
 
-  async function enterCloudSession(session) {
-    state.user = session.user;
-    state.offlineMode = false;
-    try { localStorage.removeItem(OFFLINE_PREF_KEY); } catch (_) {}
-
+  async function syncCloudForSession(session, opts) {
+    const isBg = Boolean(opts && opts.background);
+    const writeStart = FinApp.db.getLocalWriteCounter ? FinApp.db.getLocalWriteCounter() : 0;
     const prevUid = FinApp.cloud.getLastUserId();
     const localSnap = await FinApp.db.snapshotLocal();
     const isSameUser = prevUid === session.user.id;
     const cameFromLocalOnly = !prevUid && localSnap.transactions.length > 0;
 
-    FinApp.db.setCloudSync(true, () => {
-      showToast('Sem conexão: alteração salva só neste aparelho por enquanto.');
-    });
-
     try {
       const cloudData = await FinApp.cloud.fetchAllRecords();
+      // Never overwrite fresh edits the user made while background sync was in flight
+      if (isBg && FinApp.db.getLocalWriteCounter && FinApp.db.getLocalWriteCounter() !== writeStart) {
+        return false;
+      }
       const cloudHasTx = cloudData.transactions.length > 0;
 
       if (cameFromLocalOnly && !cloudHasTx) {
-        // Keep the user's real local data visible and offer 1-tap migration to Supabase!
         state.pendingLocalMigration = localSnap;
         FinApp.cloud.setLastUserId(session.user.id);
       } else if (!cloudHasTx && !cloudData.categories.length && !cloudData.accounts.length) {
-        // Brand new user — seed defaults straight into their cloud account
         await FinApp.db.replaceLocalAll({
           transactions: [],
           categories: FinApp.DEFAULT_CATEGORIES,
@@ -1638,7 +1634,6 @@
         state.pendingLocalMigration = null;
         FinApp.cloud.setLastUserId(session.user.id);
       } else {
-        // If cloud has data, ensure we don't leak another user's cached local data
         if (!isSameUser && prevUid) {
           await FinApp.db.clearAllLocal();
         }
@@ -1652,28 +1647,74 @@
         state.pendingLocalMigration = null;
         FinApp.cloud.setLastUserId(session.user.id);
       }
+      return true;
     } catch (err) {
-      showToast((err && err.message) || 'Modo offline: usando dados salvos neste aparelho.');
+      if (!isBg) {
+        showToast((err && err.message) || 'Modo offline: usando dados salvos neste aparelho.');
+      }
+      return false;
+    }
+  }
+
+  async function enterCloudSession(session, opts) {
+    const instantLocal = Boolean(opts && opts.instantLocal);
+    state.user = session.user;
+    state.offlineMode = false;
+    try { localStorage.removeItem(OFFLINE_PREF_KEY); } catch (_) {}
+
+    FinApp.db.setCloudSync(true, () => {
+      showToast('Sem conexão: alteração salva só neste aparelho por enquanto.');
+    });
+
+    const finalizeSessionUI = async () => {
+      hideAuthScreen();
+      if (sessionRefreshTimer) clearInterval(sessionRefreshTimer);
+      sessionRefreshTimer = setInterval(() => {
+        if (state.user && FinApp.cloud) FinApp.cloud.ensureValidSession().catch(() => {});
+      }, 20 * 60 * 1000);
+      await reloadData();
+      try {
+        const pendingProfRaw = localStorage.getItem('jr_finance_pending_profile');
+        if (pendingProfRaw) {
+          const pendingProf = JSON.parse(pendingProfRaw);
+          localStorage.removeItem('jr_finance_pending_profile');
+          if (pendingProf && (pendingProf.name || pendingProf.greeting)) {
+            await FinApp.db.putSetting('user-profile', pendingProf);
+            state.userProfile = pendingProf;
+          }
+        }
+      } catch (_) {}
+      updateWelcomeSplashName();
+      render();
+    };
+
+    const prevUid = FinApp.cloud.getLastUserId();
+    if (instantLocal && prevUid === session.user.id) {
+      // Paint cached local data IMMEDIATELY (~20ms), then sync cloud silently in background!
+      await finalizeSessionUI();
+      FinApp.cloud.ensureValidSession()
+        .then((freshSession) => {
+          if (!freshSession) {
+            state.user = null;
+            FinApp.db.setCloudSync(false);
+            showAuthScreen('login');
+            return false;
+          }
+          return syncCloudForSession(freshSession, { background: true });
+        })
+        .then(async (updated) => {
+          if (updated) {
+            await reloadData();
+            updateWelcomeSplashName();
+            render();
+          }
+        })
+        .catch(() => {});
+      return;
     }
 
-    hideAuthScreen();
-    if (sessionRefreshTimer) clearInterval(sessionRefreshTimer);
-    sessionRefreshTimer = setInterval(() => {
-      if (state.user && FinApp.cloud) FinApp.cloud.ensureValidSession().catch(() => {});
-    }, 20 * 60 * 1000);
-    await reloadData();
-    try {
-      const pendingProfRaw = localStorage.getItem('jr_finance_pending_profile');
-      if (pendingProfRaw) {
-        const pendingProf = JSON.parse(pendingProfRaw);
-        localStorage.removeItem('jr_finance_pending_profile');
-        if (pendingProf && (pendingProf.name || pendingProf.greeting)) {
-          await FinApp.db.putSetting('user-profile', pendingProf);
-          state.userProfile = pendingProf;
-        }
-      }
-    } catch (_) {}
-    render();
+    await syncCloudForSession(session, { background: false });
+    await finalizeSessionUI();
   }
 
   function bindAuthEvents() {
@@ -2300,7 +2341,7 @@
     }
   }
 
-  const APP_VERSION = '35';
+  const APP_VERSION = '37';
   const SEEN_VERSION_KEY = 'jr_finance_seen_version';
   let splashStartedAt = 0;
   let splashTimer = null;
@@ -2355,7 +2396,7 @@
     }
   }
 
-  function startWelcomeSplash() {
+  function startWelcomeSplash(reuseStart) {
     const splash = document.getElementById('welcome-splash');
     if (!splash) return;
     if (splashTimer) {
@@ -2363,7 +2404,11 @@
       splashTimer = null;
     }
     splashDone = false;
-    splashStartedAt = Date.now();
+    if (reuseStart && typeof window.__jrSplashStart === 'number') {
+      splashStartedAt = window.__jrSplashStart;
+    } else if (!splashStartedAt || splash.hidden) {
+      splashStartedAt = Date.now();
+    }
     updateWelcomeSplashName();
     splash.classList.remove('fade-out');
     splash.hidden = false;
@@ -2474,9 +2519,9 @@
 
     async function onEnd() {
       cancelPress();
+      isReordering = false;
       if (!dragging || !dragWrap || !dragList) return;
       dragging = false;
-      isReordering = false;
       suppressClick = true;
       setTimeout(() => { suppressClick = false; }, 160);
       dragWrap.classList.remove('reordering');
@@ -2898,7 +2943,7 @@
     } catch (_) {}
 
     cacheElements();
-    startWelcomeSplash();
+    startWelcomeSplash(true);
     await FinApp.db.init();
     bindAuthEvents();
     bindGlobalEvents();
@@ -2908,12 +2953,18 @@
     lockViewportZoom();
     registerSW();
 
-    const session = FinApp.cloud ? await FinApp.cloud.ensureValidSession() : null;
     let offlinePref = false;
     try { offlinePref = localStorage.getItem(OFFLINE_PREF_KEY) === '1'; } catch (_) {}
 
-    if (session) {
-      await enterCloudSession(session);
+    // Read cached session synchronously (ZERO network wait on splash!)
+    let storedSession = null;
+    try {
+      const raw = localStorage.getItem('financas_azul_auth_session_v1');
+      if (raw) storedSession = JSON.parse(raw);
+    } catch (_) {}
+
+    if (storedSession && storedSession.user && storedSession.access_token) {
+      await enterCloudSession(storedSession, { instantLocal: true });
       setupAutoPushSubscription();
       updateWelcomeSplashName();
       finishWelcomeSplash(4600);

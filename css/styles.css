@@ -2977,7 +2977,216 @@ body.values-hidden .history-month-sub {
 /* Larger screens */
 @media (min-width: 600px) {
   .modal-backdrop { align-items: center; padding: 20px; }
-  .modal-sheet { border-radius: 24px; max-height: 88dvh; }
+  .modal-sheet { border-radius: 24px; max-height: 88dvh; max-width: 600px; }
+}
+
+/* ==========================================================================
+   iPad / Tablet Full-Screen Extended Layout (min-width: 768px)
+   ========================================================================== */
+@media (min-width: 768px) {
+  html, body {
+    background: var(--bg-app);
+  }
+  .app-shell {
+    max-width: none;
+    width: 100%;
+    box-shadow: none;
+  }
+  .app-header {
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+    padding: 16px 28px 16px;
+  }
+  .header-inner.header-centered,
+  .month-nav {
+    max-width: 1360px;
+    margin-left: auto;
+    margin-right: auto;
+  }
+  .brand-hero-logo {
+    height: 76px;
+  }
+  .update-banner {
+    max-width: 1360px;
+    margin: 12px auto 0;
+    width: calc(100% - 56px);
+  }
+  .app-main {
+    padding: 22px 28px calc(var(--nav-height) + var(--safe-bottom) + 96px);
+    width: 100%;
+  }
+  .tab-section {
+    max-width: 1360px;
+    width: 100%;
+    margin: 0 auto;
+    gap: 16px;
+  }
+  .bottom-nav {
+    max-width: none;
+    width: 100%;
+    left: 0;
+    transform: none;
+    padding-left: max(16px, calc(50% - 420px));
+    padding-right: max(16px, calc(50% - 420px));
+  }
+  .fab {
+    right: 28px;
+  }
+  .fab-ai {
+    right: 30px;
+  }
+
+  /* Smart 2-column executive grids on tablet & desktop */
+  body[data-tab="resumo"] .tab-section {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+  body[data-tab="resumo"] .welcome-row,
+  body[data-tab="resumo"] .demo-banner,
+  body[data-tab="resumo"] .sync-banner,
+  body[data-tab="resumo"] .hero-card,
+  body[data-tab="resumo"] .quick-actions,
+  body[data-tab="resumo"] .tab-section > .card:last-child {
+    grid-column: 1 / -1;
+  }
+  body[data-tab="resumo"] .split-income-grid,
+  body[data-tab="resumo"] .metrics-row {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+
+  body[data-tab="contas"] .tab-section {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+  body[data-tab="contas"] .demo-banner,
+  body[data-tab="contas"] .sync-banner,
+  body[data-tab="contas"] .section-subhead,
+  body[data-tab="contas"] .tab-section > .card:first-of-type,
+  body[data-tab="contas"] .tab-section > .btn-block {
+    grid-column: 1 / -1;
+  }
+
+  body[data-tab="metas"] .tab-section {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+  body[data-tab="metas"] .demo-banner,
+  body[data-tab="metas"] .sync-banner,
+  body[data-tab="metas"] .reserve-hero {
+    grid-column: 1 / -1;
+  }
+
+  body[data-tab="historico"] .tab-section {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+  body[data-tab="historico"] .history-summary-grid {
+    grid-column: 1 / -1;
+  }
+
+  body[data-tab="ajustes"] .tab-section {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+
+  body[data-tab="lancamentos"] .extrato-summary-card {
+    display: grid;
+    grid-template-columns: 1fr 1.25fr;
+    align-items: center;
+    gap: 18px;
+  }
+  body[data-tab="lancamentos"] .extrato-sum-bottom {
+    border-top: none;
+    border-left: 1px solid var(--border);
+    padding-top: 0;
+    padding-left: 18px;
+  }
+}
+
+/* ==========================================================================
+   Laptop & Desktop Sidebar Full-Screen Experience (min-width: 1080px)
+   ========================================================================== */
+@media (min-width: 1080px) {
+  .app-shell {
+    padding-left: 232px;
+  }
+  .bottom-nav {
+    top: 0;
+    left: 0;
+    right: auto;
+    bottom: 0;
+    width: 232px;
+    height: 100dvh;
+    padding: 26px 14px 24px;
+    transform: none;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: 6px;
+    border-top: none;
+    border-right: 1px solid var(--border);
+    box-shadow: 4px 0 24px rgba(11, 42, 74, 0.04);
+    background: #FFFFFF;
+  }
+  .nav-item {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 12px;
+    padding: 11px 14px;
+    font-size: 0.88rem;
+    border-radius: 13px;
+    width: 100%;
+  }
+  .nav-icon-wrap {
+    width: 34px;
+    height: 34px;
+    flex-shrink: 0;
+  }
+  .nav-item.active {
+    background: var(--item-soft);
+  }
+  .nav-item:hover {
+    background: var(--surface-soft);
+  }
+  .nav-item.active:hover {
+    background: var(--item-soft);
+  }
+  .app-header {
+    padding: 18px 36px;
+  }
+  .app-main {
+    padding: 26px 36px 96px;
+  }
+  .tab-section {
+    max-width: 1480px;
+    gap: 18px;
+  }
+  .header-inner.header-centered,
+  .month-nav {
+    max-width: 1480px;
+  }
+  .update-banner {
+    max-width: 1480px;
+    width: calc(100% - 72px);
+  }
+  .fab {
+    right: 32px;
+    bottom: 26px;
+    width: 56px;
+    height: 56px;
+  }
+  .fab-ai {
+    right: 36px;
+    bottom: 94px;
+  }
 }
 
 /* ==========================================================================
