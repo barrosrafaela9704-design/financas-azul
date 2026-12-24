@@ -7,6 +7,46 @@
 
   const SUPABASE_URL = 'https://jiqtxmlkfaqsnjfevmzm.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_I4mzLK_uaPBFptk0zQJsAA_tOLDEHpL';
+  const NOTIF_CACHE_KEY = 'jr_finance_notifications_cache_v1';
+  const PT_MONTHS = [
+    'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
+    'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'
+  ];
+
+  function extractFirstName(rawName) {
+    const clean = String(rawName || '').trim().replace(/\s+/g, ' ');
+    if (!clean) return '';
+    const first = clean.split(' ')[0];
+    return first.charAt(0).toUpperCase() + first.slice(1);
+  }
+
+  function personalizeText(template, rawName, greeting) {
+    let text = String(template || '');
+    const firstName = extractFirstName(rawName);
+    const nowMonth = PT_MONTHS[new Date().getMonth()] || '';
+    const greet = String(greeting || 'Olá').trim() || 'Olá';
+
+    if (firstName) {
+      text = text.replace(/\{nome\}/gi, firstName);
+    } else {
+      text = text
+        .replace(/\{nome\}\s*[,!.:;–-]+\s*/gi, '')
+        .replace(/\s*[,–-]+\s*\{nome\}/gi, '')
+        .replace(/\s*\{nome\}\s*/gi, ' ');
+    }
+
+    text = text
+      .replace(/\{saudacao\}/gi, greet)
+      .replace(/\{mes\}/gi, nowMonth)
+      .replace(/\s{2,}/g, ' ')
+      .replace(/^[,;:\s]+/, '')
+      .trim();
+
+    if (text && !firstName) {
+      text = text.charAt(0).toUpperCase() + text.slice(1);
+    }
+    return text;
+  }
 
   function isConfigured() {
     return Boolean(VAPID_PUBLIC_KEY && VAPID_PUBLIC_KEY.length > 20);
@@ -118,7 +158,7 @@
     await sub.unsubscribe().catch(() => {});
   }
 
-  async function sendBroadcast(title, body) {
+  async function sendBroadcast(title, body, targetUserId) {
     const session = await FinApp.cloud.ensureValidSession();
     if (!session || !session.access_token) {
       throw new Error('Faça login como administradora para enviar.');
@@ -130,7 +170,11 @@
         Authorization: `Bearer ${session.access_token}`,
         'Content-Type': 'application/json'
       },
-      body: JSON.stringify({ title, body })
+      body: JSON.stringify({
+        title,
+        body,
+        targetUserId: targetUserId && targetUserId !== 'all' ? targetUserId : null
+      })
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -139,12 +183,81 @@
     return data;
   }
 
+  async function listRecipients() {
+    const session = await FinApp.cloud.ensureValidSession();
+    if (!session || !session.access_token) return [];
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/send-push`, {
+      method: 'POST',
+      headers: {
+        apikey: SUPABASE_KEY,
+        Authorization: `Bearer ${session.access_token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ action: 'list-users' })
+    });
+    if (!res.ok) return [];
+    const data = await res.json().catch(() => ({}));
+    return Array.isArray(data.users) ? data.users : [];
+  }
+
+  function loadCachedNotifications() {
+    try {
+      const raw = localStorage.getItem(NOTIF_CACHE_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function saveCachedNotifications(list) {
+    try {
+      localStorage.setItem(NOTIF_CACHE_KEY, JSON.stringify((list || []).slice(0, 30)));
+    } catch (_) {}
+  }
+
+  function clearCachedNotifications() {
+    try { localStorage.removeItem(NOTIF_CACHE_KEY); } catch (_) {}
+  }
+
+  async function fetchNotifications() {
+    try {
+      const session = await FinApp.cloud.ensureValidSession();
+      if (!session || !session.access_token) return loadCachedNotifications();
+      const res = await fetch(
+        `${SUPABASE_URL}/rest/v1/app_notifications?select=id,title,body,target_user_id,created_at&order=created_at.desc&limit=30`,
+        {
+          method: 'GET',
+          headers: {
+            apikey: SUPABASE_KEY,
+            Authorization: `Bearer ${session.access_token}`
+          }
+        }
+      );
+      if (!res.ok) return loadCachedNotifications();
+      const data = await res.json();
+      if (Array.isArray(data)) {
+        saveCachedNotifications(data);
+        return data;
+      }
+      return loadCachedNotifications();
+    } catch (_) {
+      return loadCachedNotifications();
+    }
+  }
+
   FinApp.push = {
     isConfigured,
     isSupported,
+    extractFirstName,
+    personalizeText,
     getCurrentSubscription,
     subscribe,
     unsubscribe,
-    sendBroadcast
+    sendBroadcast,
+    listRecipients,
+    loadCachedNotifications,
+    fetchNotifications,
+    clearCachedNotifications
   };
 })();

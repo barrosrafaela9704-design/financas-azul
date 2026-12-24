@@ -1,4 +1,4 @@
-const APP_VERSION = '45';
+const APP_VERSION = '46';
 const CACHE_NAME = `jr-finance-v${APP_VERSION}`;
 const ASSETS = [
   './',
@@ -120,14 +120,21 @@ self.addEventListener('push', (event) => {
   }
 
   event.waitUntil(
-    self.registration.showNotification(payload.title || 'JR Finance', {
-      body: payload.body || '',
-      icon: './icons/icon-192.png',
-      badge: './icons/icon-192.png',
-      tag: 'jr-finance-push',
-      renotify: true,
-      data: { url: payload.url || './index.html' }
-    })
+    Promise.all([
+      self.registration.showNotification(payload.title || 'JR Finance', {
+        body: payload.body || '',
+        icon: './icons/icon-192.png',
+        badge: './icons/icon-192.png',
+        tag: payload.tag || 'jr-finance-push',
+        renotify: true,
+        data: { url: payload.url || './index.html' }
+      }),
+      self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+        clients.forEach((client) => {
+          client.postMessage({ type: 'PUSH_RECEIVED', notification: payload });
+        });
+      })
+    ])
   );
 });
 

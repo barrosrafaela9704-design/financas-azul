@@ -1494,14 +1494,35 @@
           ${sec.pushAdmin === false ? `
             <form class="form-stack" id="admin-push-form" style="margin-top:10px">
               <div class="field">
+                <label for="push-target">Enviar para</label>
+                <select id="push-target">
+                  <option value="all">Todos os clientes</option>
+                  ${(state.pushRecipients || []).map((u) => `
+                    <option value="${esc(u.id)}">${esc(u.name || u.email)}${u.hasPush ? ' • Push ativo' : ' • só no sino'}</option>
+                  `).join('')}
+                </select>
+              </div>
+              <div class="push-var-row">
+                <span class="push-var-label">Personalizar:</span>
+                <button type="button" class="push-var-chip" data-action="insert-push-var" data-var="{nome}">+ {nome}</button>
+                <button type="button" class="push-var-chip" data-action="insert-push-var" data-var="{saudacao}">+ {saudacao}</button>
+                <button type="button" class="push-var-chip" data-action="insert-push-var" data-var="{mes}">+ {mes}</button>
+              </div>
+              <div class="field">
                 <label for="push-title">Título</label>
-                <input id="push-title" type="text" maxlength="80" placeholder="Ex.: Nova atualização disponível" required />
+                <input id="push-title" type="text" maxlength="100" placeholder="Ex.: {nome}, Feliz Natal! 🎄" required />
               </div>
               <div class="field">
                 <label for="push-body">Mensagem</label>
-                <textarea id="push-body" rows="2" maxlength="240" placeholder="Ex.: Nova atualização disponível! Abra o app para conferir." required></textarea>
+                <textarea id="push-body" rows="2" maxlength="260" placeholder="Ex.: {saudacao}, {nome}! Que {mes} seja cheio de conquistas." required></textarea>
               </div>
-              <button type="submit" class="btn btn-primary btn-sm btn-block">Enviar para todos os clientes</button>
+              <div class="push-preview-box" id="push-preview-box">
+                <span class="push-preview-kicker">Prévia personalizada</span>
+                <strong id="push-preview-title">Janaína, Feliz Natal! 🎄</strong>
+                <span id="push-preview-body">Olá, Janaína! Que sua carteira esteja cheia de conquistas.</span>
+              </div>
+              <button type="submit" class="btn btn-primary btn-sm btn-block" id="push-submit-btn">Enviar para todos os clientes</button>
+              <p class="push-note">Dica: quem ainda não ativou avisos na tela bloqueada recebe no <strong>sino dentro do app</strong>.</p>
             </form>
           ` : ''}
         </div>

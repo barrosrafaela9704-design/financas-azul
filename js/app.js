@@ -14,6 +14,8 @@
     budgets: {},
     user: null,
     userProfile: { name: '', greeting: 'Bem-vinda' },
+    notifications: [],
+    pushRecipients: [],
     hideValues: false,
     offlineMode: false,
     pendingLocalMigration: null,
@@ -181,27 +183,87 @@
     }
     const pushForm = document.getElementById('admin-push-form');
     if (pushForm) {
+      const titleInput = document.getElementById('push-title');
+      const bodyInput = document.getElementById('push-body');
+      const targetSel = document.getElementById('push-target');
+      const submitBtn = document.getElementById('push-submit-btn');
+      const prevTitle = document.getElementById('push-preview-title');
+      const prevBody = document.getElementById('push-preview-body');
+      let lastFocusedField = titleInput;
+
+      [titleInput, bodyInput].forEach((el) => {
+        if (!el) return;
+        el.addEventListener('focus', () => { lastFocusedField = el; });
+      });
+
+      const refreshPreview = () => {
+        if (!FinApp.push || !prevTitle || !prevBody) return;
+        const selectedId = targetSel ? targetSel.value : 'all';
+        const chosen = selectedId !== 'all'
+          ? (state.pushRecipients || []).find((u) => u.id === selectedId)
+          : null;
+        const sampleName = chosen
+          ? (chosen.name || chosen.firstName || 'Janaína')
+          : ((state.userProfile && state.userProfile.name) || 'Janaína');
+        const sampleGreeting = (state.userProfile && state.userProfile.greeting) || 'Olá';
+        const rawT = (titleInput && titleInput.value.trim()) || '{nome}, Feliz Natal! 🎄';
+        const rawB = (bodyInput && bodyInput.value.trim()) || 'Que sua carteira esteja cheia de conquistas!';
+        prevTitle.textContent = FinApp.push.personalizeText(rawT, sampleName, sampleGreeting) || 'Novo aviso';
+        prevBody.textContent = FinApp.push.personalizeText(rawB, sampleName, sampleGreeting);
+        if (submitBtn) {
+          submitBtn.textContent = selectedId !== 'all' && chosen
+            ? `Enviar para ${FinApp.push.extractFirstName(chosen.name || chosen.email) || 'cliente'}`
+            : 'Enviar para todos os clientes';
+        }
+      };
+
+      if (titleInput) titleInput.addEventListener('input', refreshPreview);
+      if (bodyInput) bodyInput.addEventListener('input', refreshPreview);
+      if (targetSel) targetSel.addEventListener('change', refreshPreview);
+      refreshPreview();
+
+      pushForm.querySelectorAll('[data-action="insert-push-var"]').forEach((chip) => {
+        chip.addEventListener('click', () => {
+          const token = chip.dataset.var || '';
+          const field = lastFocusedField || bodyInput || titleInput;
+          if (!field || !token) return;
+          const start = typeof field.selectionStart === 'number' ? field.selectionStart : field.value.length;
+          const end = typeof field.selectionEnd === 'number' ? field.selectionEnd : field.value.length;
+          field.value = field.value.slice(0, start) + token + field.value.slice(end);
+          field.focus();
+          try { field.setSelectionRange(start + token.length, start + token.length); } catch (_) {}
+          refreshPreview();
+        });
+      });
+
       pushForm.addEventListener('submit', async (e) => {
         e.preventDefault();
-        const title = document.getElementById('push-title').value.trim() || 'Novo aviso';
-        const body = document.getElementById('push-body').value.trim();
+        const title = titleInput.value.trim() || 'Novo aviso';
+        const body = bodyInput.value.trim();
+        const targetUserId = targetSel ? targetSel.value : 'all';
         if (!body) return;
         const btn = pushForm.querySelector('button[type="submit"]');
+        const prevBtnText = btn ? btn.textContent : 'Enviar';
         if (btn) { btn.disabled = true; btn.textContent = 'Enviando...'; }
         try {
-          const res = await FinApp.push.sendBroadcast(title, body);
+          const res = await FinApp.push.sendBroadcast(title, body, targetUserId);
+          const inAppMsg = res.savedInApp ? ' e salvo no sino do app' : '';
           if (res.total === 0) {
-            showToast('Nenhum aparelho inscrito ainda no Supabase.');
+            showToast(res.savedInApp
+              ? 'Salvo no sino do app! (Nenhum aparelho com push ativo para este destino.)'
+              : 'Nenhum aparelho inscrito ainda no Supabase.');
           } else if (res.sent === 0 && res.lastError) {
             showToast(`Falha no envio: ${res.lastError}`);
           } else {
-            showToast(`Enviado para ${res.sent || 0} de ${res.total || 0} aparelhos!`);
+            showToast(`Enviado para ${res.sent || 0} de ${res.total || 0} aparelhos${inAppMsg}!`);
           }
-          document.getElementById('push-body').value = '';
+          bodyInput.value = '';
+          refreshPreview();
+          loadNotifications();
         } catch (err) {
           showToast((err && err.message) || 'Erro ao enviar notificação.');
         } finally {
-          if (btn) { btn.disabled = false; btn.textContent = 'Enviar para todos os clientes'; }
+          if (btn) { btn.disabled = false; btn.textContent = prevBtnText; }
         }
       });
     }
@@ -1686,6 +1748,7 @@
       } catch (_) {}
       updateWelcomeSplashName();
       render();
+      loadNotifications();
     };
 
     const prevUid = FinApp.cloud.getLastUserId();
@@ -1816,6 +1879,10 @@
     });
 
     document.getElementById('btn-new-tx').addEventListener('click', () => openTxModal(null, 'expense'));
+    const notifBtn = document.getElementById('btn-open-notifications');
+    if (notifBtn) {
+      notifBtn.addEventListener('click', () => openNotificationsModal());
+    }
     const sidebarToggle = document.getElementById('btn-toggle-sidebar');
     if (sidebarToggle) {
       try {
@@ -2149,6 +2216,10 @@
         state.cardSelectMode = {};
         state.selectedTxIds = [];
         state.pushSubscribed = false;
+        state.notifications = [];
+        state.pushRecipients = [];
+        if (FinApp.push && FinApp.push.clearCachedNotifications) FinApp.push.clearCachedNotifications();
+        updateNotifBadge();
         try { localStorage.removeItem('jr_finance_cached_profile_v1'); } catch (_) {}
         FinApp.cloud.setLastUserId('');
         await FinApp.db.clearAllLocal();
@@ -2163,6 +2234,14 @@
           state.collapsedSections = state.collapsedSections || { expCats: true, incCats: true };
           state.collapsedSections[sec] = !(state.collapsedSections[sec] !== false);
           render();
+          if (sec === 'pushAdmin' && state.collapsedSections[sec] === false && FinApp.push && FinApp.push.listRecipients) {
+            FinApp.push.listRecipients().then((users) => {
+              if (users && users.length) {
+                state.pushRecipients = users;
+                if (state.tab === 'ajustes' && state.collapsedSections.pushAdmin === false) render();
+              }
+            }).catch(() => {});
+          }
         }
       } else if (action === 'toggle-card-select') {
         const accId = target.dataset.id;
@@ -2353,7 +2432,7 @@
     }
   }
 
-  const APP_VERSION = '45';
+  const APP_VERSION = '46';
   const SEEN_VERSION_KEY = 'jr_finance_seen_version';
   let splashStartedAt = 0;
   let splashTimer = null;
@@ -2808,6 +2887,7 @@
           await FinApp.cloud.ensureValidSession().catch(() => {});
           const cloudData = await FinApp.cloud.fetchAllRecords();
           await FinApp.db.replaceLocalAll(cloudData);
+          loadNotifications();
         }
         await reloadData();
         render();
@@ -2855,6 +2935,8 @@
           'Atualizar',
           () => window.location.reload()
         );
+      } else if (event.data && event.data.type === 'PUSH_RECEIVED') {
+        loadNotifications();
       }
     });
 
@@ -2885,6 +2967,7 @@
           checkUpdate();
           if (state.user && FinApp.cloud) {
             FinApp.cloud.ensureValidSession().catch(() => {});
+            loadNotifications();
           }
         }
       });
@@ -2906,6 +2989,157 @@
       }
       localStorage.setItem(SEEN_VERSION_KEY, APP_VERSION);
     } catch (_) {}
+  }
+
+  const NOTIF_READ_AT_KEY = 'jr_finance_notif_read_at_v1';
+
+  function getNotifReadAt() {
+    try { return Number(localStorage.getItem(NOTIF_READ_AT_KEY) || 0) || 0; } catch (_) { return 0; }
+  }
+
+  function setNotifReadAt(ts) {
+    try { localStorage.setItem(NOTIF_READ_AT_KEY, String(ts || Date.now())); } catch (_) {}
+  }
+
+  function formatNotifTime(iso) {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    const diffMin = Math.floor((Date.now() - d.getTime()) / 60000);
+    if (diffMin < 1) return 'Agora';
+    if (diffMin < 60) return `Há ${diffMin} min`;
+    const now = new Date();
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    if (d.toDateString() === now.toDateString()) return `Hoje, ${hh}:${mm}`;
+    const yest = new Date(now);
+    yest.setDate(now.getDate() - 1);
+    if (d.toDateString() === yest.toDateString()) return `Ontem, ${hh}:${mm}`;
+    return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')} • ${hh}:${mm}`;
+  }
+
+  function updateNotifBadge() {
+    const badge = document.getElementById('notif-badge');
+    const btn = document.getElementById('btn-open-notifications');
+    if (!badge || !btn) return;
+    const readAt = getNotifReadAt();
+    const unread = (state.notifications || []).filter((n) => {
+      const t = new Date(n.created_at).getTime();
+      return Number.isFinite(t) && t > readAt;
+    }).length;
+    if (unread > 0) {
+      badge.textContent = unread > 9 ? '9+' : String(unread);
+      badge.hidden = false;
+      btn.classList.add('has-unread');
+    } else {
+      badge.hidden = true;
+      btn.classList.remove('has-unread');
+    }
+  }
+
+  async function loadNotifications() {
+    if (!FinApp.push || !FinApp.push.fetchNotifications) return;
+    if (state.notifications.length === 0 && FinApp.push.loadCachedNotifications) {
+      state.notifications = FinApp.push.loadCachedNotifications();
+      updateNotifBadge();
+    }
+    if (!state.user) return;
+    const list = await FinApp.push.fetchNotifications();
+    state.notifications = Array.isArray(list) ? list : [];
+    updateNotifBadge();
+  }
+
+  async function openNotificationsModal() {
+    const readAtBefore = getNotifReadAt();
+    const prof = state.userProfile || {};
+    const myName = prof.name || (state.user && state.user.full_name) || '';
+    const myGreet = prof.greeting || 'Olá';
+
+    const canAskPush = Boolean(
+      state.user &&
+      FinApp.push &&
+      FinApp.push.isSupported() &&
+      FinApp.push.isConfigured() &&
+      typeof Notification !== 'undefined' &&
+      Notification.permission === 'default'
+    );
+
+    const renderList = (items) => {
+      const listHtml = items.length ? items.map((n) => {
+        const title = FinApp.push ? FinApp.push.personalizeText(n.title, myName, myGreet) : (n.title || 'Aviso');
+        const body = FinApp.push ? FinApp.push.personalizeText(n.body, myName, myGreet) : (n.body || '');
+        const createdMs = new Date(n.created_at).getTime();
+        const isUnread = Number.isFinite(createdMs) && createdMs > readAtBefore;
+        return `
+          <div class="notif-item ${isUnread ? 'unread' : ''}">
+            <div class="notif-item-avatar">
+              <img src="./icons/logo-badge.png" alt="JR" />
+            </div>
+            <div class="notif-item-content">
+              <div class="notif-item-top">
+                <strong>${esc(title || 'Novo aviso')}</strong>
+                <span class="notif-item-time">${esc(formatNotifTime(n.created_at))}</span>
+              </div>
+              <p>${esc(body)}</p>
+            </div>
+            ${isUnread ? '<span class="notif-unread-dot" aria-label="Não lida"></span>' : ''}
+          </div>
+        `;
+      }).join('') : `
+        <div class="notif-empty">
+          <div class="notif-empty-icon">🔔</div>
+          <strong>Tudo tranquilo por aqui</strong>
+          <span>Quando houver novidades ou avisos importantes, eles aparecem neste sininho.</span>
+        </div>
+      `;
+
+      const html = `
+        <div class="notif-sheet">
+          ${canAskPush ? `
+            <div class="notif-prompt-bar">
+              <span>Quer receber avisos também na tela bloqueada?</span>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-enable-push-modal">Ativar</button>
+            </div>
+          ` : ''}
+          <div class="notif-list">${listHtml}</div>
+        </div>
+      `;
+      openModal('Notificações', html);
+
+      const enableBtn = document.getElementById('btn-enable-push-modal');
+      if (enableBtn) {
+        enableBtn.addEventListener('click', async () => {
+          enableBtn.disabled = true;
+          enableBtn.textContent = 'Ativando...';
+          try {
+            await FinApp.push.subscribe();
+            state.pushSubscribed = true;
+            const bar = enableBtn.closest('.notif-prompt-bar');
+            if (bar) bar.remove();
+            showToast('Notificações ativadas no celular!');
+          } catch (err) {
+            showToast((err && err.message) || 'Não foi possível ativar agora.');
+            enableBtn.disabled = false;
+            enableBtn.textContent = 'Ativar';
+          }
+        });
+      }
+    };
+
+    // Paint cached immediately, then refresh from Supabase
+    renderList(state.notifications || []);
+    if (state.user) {
+      await loadNotifications();
+      if (els.modalTitle && els.modalTitle.textContent === 'Notificações' && !els.modalBackdrop.hidden) {
+        renderList(state.notifications || []);
+      }
+    }
+    // Mark all current notifications as read
+    const newest = (state.notifications || []).reduce((max, n) => {
+      const t = new Date(n.created_at).getTime();
+      return Number.isFinite(t) && t > max ? t : max;
+    }, Date.now());
+    setNotifReadAt(newest);
+    updateNotifBadge();
   }
 
   function setupAutoPushSubscription() {
