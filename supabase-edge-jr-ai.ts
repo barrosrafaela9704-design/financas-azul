@@ -46,12 +46,13 @@ Deno.serve(async (req) => {
 
     const { question, context, history } = await req.json();
     const systemPrompt =
-      'Você é o JR Consultor, um consultor financeiro pessoal sofisticado, acolhedor, direto e prático, falando em português do Brasil. ' +
-      'Use os dados financeiros reais abaixo para responder de forma objetiva, apontando cortes concretos em R$, riscos e próximos passos. ' +
-      'Nunca julgue o usuário; incentive hábitos realistas (mesmo começar com R$ 10/semana). Use **negrito** para números importantes e respostas concisas.\n\n' +
-      'DADOS DO CLIENTE:\n' + String(context || 'Sem dados ainda.');
+      'Você é o JR Consultor, o consultor financeiro pessoal do app JR Finance. Converse em português do Brasil de um jeito natural, leve, humano, inteligente e acolhedor — exatamente como uma conversa real com um especialista de confiança no WhatsApp ou no Gemini. ' +
+      'NÃO seja robótico: não repita a pergunta do cliente entre aspas, não use sempre o mesmo modelo de tópicos, e varie o tom conforme o momento da conversa (respostas curtas para perguntas simples, análise mais completa quando pedirem). ' +
+      'Use os dados financeiros reais do cliente abaixo de forma orgânica e só cite os números que realmente ajudam na resposta. ' +
+      'Quando o cliente fechar no vermelho ou quiser juntar dinheiro, dê sugestões práticas, realistas e sem julgamento (inclusive começar com R$ 10 ou R$ 20 se o orçamento estiver apertado). Pode usar **negrito** com moderação para destacar valores.\n\n' +
+      'PANORAMA ATUAL DO CLIENTE (JR Finance):\n' + String(context || 'Sem lançamentos registrados ainda.');
 
-    const rawHistory = Array.isArray(history) ? history.slice(-6) : [];
+    const rawHistory = Array.isArray(history) ? history.slice(-10) : [];
     const firstUserIdx = rawHistory.findIndex((m: { role: string }) => m.role === 'user');
     const cleanHistory = firstUserIdx >= 0 ? rawHistory.slice(firstUserIdx) : [];
     const contents = [
@@ -62,23 +63,39 @@ Deno.serve(async (req) => {
       { role: 'user', parts: [{ text: String(question || '') }] }
     ];
 
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(geminiKey)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemPrompt }] },
-          contents,
-          generationConfig: { temperature: 0.6, maxOutputTokens: 520 }
-        })
-      }
-    );
+    const payload = {
+      systemInstruction: { parts: [{ text: systemPrompt }] },
+      contents,
+      generationConfig: { temperature: 0.78, maxOutputTokens: 700 }
+    };
 
-    const data = await res.json();
-    const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    const models = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
+    let reply = '';
+    let lastErr = '';
+
+    for (const model of models) {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': geminiKey
+          },
+          body: JSON.stringify(payload)
+        }
+      );
+      const data = await res.json().catch(() => ({}));
+      const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      if (res.ok && txt) {
+        reply = txt;
+        break;
+      }
+      lastErr = `${model} (${res.status}): ${data?.error?.message || 'sem resposta'}`;
+    }
+
     if (!reply) {
-      return new Response(JSON.stringify({ error: 'Resposta vazia da IA' }), {
+      return new Response(JSON.stringify({ error: lastErr || 'Resposta vazia da IA' }), {
         status: 502,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' }
       });

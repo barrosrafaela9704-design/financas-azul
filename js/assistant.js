@@ -193,8 +193,8 @@
       }
     }
 
-    // 2. Full financial diagnosis / Cut plan ("fechei no vermelho", "onde cortar", "analise minhas finanças")
-    if (/vermelho|cortar|corte|analis|diagnostic|como poupar|economiz|sobrou|salvar|plano|me ajuda|ajude|detalha/.test(q) || (ctx.lastTopic === 'diagnosis' && /^(sim|claro|pode|quero|detalha)/.test(q))) {
+    // 2. Full financial diagnosis / Cut plan ("fechei no vermelho", "como fechei o mês", "onde cortar", "analise minhas finanças")
+    if (/vermelho|fechei|fechamento|resultado|como fiquei|como estou|resumo|saldo|cortar|corte|analis|diagnostic|como poupar|sobrou|faltou|salvar|plano|me ajuda|ajude|detalha/.test(q) || (ctx.lastTopic === 'diagnosis' && /^(sim|claro|pode|quero|detalha)/.test(q))) {
       ctx.lastTopic = 'diagnosis';
       if (t.count === 0) {
         return {
@@ -290,16 +290,20 @@
       };
     }
 
-    // 5. Micro-saving / Reserve / Investments
-    if (/reserva|emergencia|guardar|investi|cdb|tesouro|selic|cdi|10|20|50|meta|habito/.test(q)) {
+    // 5. Micro-saving / Reserve / Investments ("como faço para juntar dinheiro", "economizar", "poupar", "guardar")
+    if (/juntar|acumul|separar|economiz|poupar|guardar|reserva|emergencia|investi|cdb|tesouro|selic|cdi|10|20|50|meta|habito|enriquecer|sobrar dinheiro|dinheiro/.test(q)) {
       const ideal6m = snap.fixedMonthly > 0 ? snap.fixedMonthly * 6 : 0;
       const missing = ideal6m > 0 ? Math.max(0, ideal6m - snap.totalSaved) : 0;
+      const topVar = (snap.variableCats.length ? snap.variableCats : snap.sortedCats).slice(0, 2);
+      const cutSuggestion = topVar.length
+        ? `\n\n**Onde liberar dinheiro agora:**\n` + topVar.map((c) => `• **${c.cat.name}** (${brl(c.val)}): cortar 20% libera **${brl(c.val * 0.2)}/mês**`).join('\n')
+        : '';
       const microLine = t.projectedBalance < 0
-        ? `Mesmo no vermelho, começar com **R$ 10/semana** já constrói o hábito e junta **R$ 520 em 1 ano**!`
-        : `Com sua previsão atual (**${brl(t.projectedBalance)}**), você poderia separar parte logo que receber o salário (ex.: **R$ 50 ou R$ 100/mês**, ou o que couber).`;
+        ? `Como **${monthName}** está no vermelho (**${brl(t.projectedBalance)}**), o primeiro passo é **estancar os gastos variáveis** antes de investir pesado. Mesmo assim, separar **R$ 10/semana** já cria o hábito (**R$ 520 em 1 ano**!).`
+        : `Com sua previsão positiva (**${brl(t.projectedBalance)}**), separe um valor fixo no **mesmo dia em que o salário cair** (ex.: **R$ 50, R$ 100** ou o que couber).`;
       return {
-        text: `**Sua reserva e metas:**\n• Total guardado: **${brl(snap.totalSaved)}**${snap.totalTarget > 0 ? ` de ${brl(snap.totalTarget)}` : ''}\n${ideal6m > 0 ? `• Reserva ideal (6 meses dos gastos fixos): **${brl(ideal6m)}**${missing > 0 ? ` (faltam ${brl(missing)})` : ' — alcançada!'}\n` : ''}\n${microLine}\n\nPara reserva, prefira **liquidez diária**: **Tesouro Selic** ou **CDB 100% do CDI** (protegido pelo FGC).`,
-        chips: ['Analise minhas finanças', 'Regra 50-30-20']
+        text: `**Plano para juntar dinheiro (${monthName}):**\n• Guardado hoje: **${brl(snap.totalSaved)}**${snap.totalTarget > 0 ? ` de ${brl(snap.totalTarget)}` : ''}\n${ideal6m > 0 ? `• Reserva ideal (6 meses dos gastos fixos): **${brl(ideal6m)}**${missing > 0 ? ` (faltam ${brl(missing)})` : ' — alcançada!'}\n` : ''}\n${microLine}${cutSuggestion}\n\n💡 **Onde deixar:** prefira **liquidez diária** (**Tesouro Selic** ou **CDB 100% do CDI**).`,
+        chips: ['Onde cortar gastos?', 'Como fechei o mês?', 'Regra 50-30-20', 'Comparar com mês passado']
       };
     }
 
@@ -350,13 +354,13 @@
   }
 
   async function tryRemoteAI(question, state, history) {
-    if (!FinApp.cloud) return null;
+    if (!FinApp.cloud) return { error: 'Sem módulo de nuvem.' };
     try {
       const session = await FinApp.cloud.ensureValidSession();
-      if (!session || !session.access_token) return null;
+      if (!session || !session.access_token) return { error: 'Entre na sua conta para usar a IA ao vivo.' };
       const snap = buildFinancialSnapshot(state);
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 9000);
+      const timer = setTimeout(() => ctrl.abort(), 14000);
       const res = await fetch(`${SUPABASE_URL}/functions/v1/jr-ai`, {
         method: 'POST',
         headers: {
@@ -367,7 +371,7 @@
         body: JSON.stringify({
           question,
           context: buildContextForLLM(snap),
-          history: history.slice(0, -1).slice(-6).filter((m, idx, arr) => {
+          history: history.slice(0, -1).slice(-10).filter((m, idx, arr) => {
             const firstUser = arr.findIndex((x) => x.role === 'user');
             return firstUser !== -1 && idx >= firstUser;
           }).map((m) => ({ role: m.role, text: m.text }))
@@ -375,12 +379,18 @@
         signal: ctrl.signal
       });
       clearTimeout(timer);
-      if (!res.ok) return null;
       const data = await res.json().catch(() => null);
-      if (data && data.reply) return { text: data.reply, chips: DEFAULT_SUGGESTIONS, live: true };
-      return null;
-    } catch (_) {
-      return null;
+      if (!res.ok) {
+        const msg = (data && (data.error || data.message)) || `Erro HTTP ${res.status}`;
+        console.warn('JR Consultor (Gemini):', res.status, msg);
+        return { error: msg };
+      }
+      if (data && data.reply) return { text: data.reply, chips: [], live: true };
+      return { error: 'Resposta vazia do servidor.' };
+    } catch (err) {
+      const msg = err && err.name === 'AbortError' ? 'Tempo esgotado.' : String((err && err.message) || err);
+      console.warn('JR Consultor (Gemini):', msg);
+      return { error: msg };
     }
   }
 
@@ -406,7 +416,7 @@
 
     const html = `
       <div class="ai-chat-wrap">
-        <p class="ai-disclaimer">JR Consultor · Análise inteligente em tempo real dos seus dados</p>
+        <p class="ai-disclaimer" id="ai-status-line">JR Consultor · Análise inteligente em tempo real dos seus dados</p>
         <div class="ai-chips" id="ai-chips"></div>
         <div class="ai-messages" id="ai-messages"></div>
         <form class="ai-input-bar" id="ai-form">
@@ -455,17 +465,25 @@
       if (input) input.value = '';
       renderMsgs(true);
 
-      // Try live Gemini Edge Function (if deployed), otherwise seamless smart local analyst
-      const [remote] = await Promise.all([
-        tryRemoteAI(clean, state, history),
-        new Promise((r) => setTimeout(r, 320))
-      ]);
-
-      const result = remote || buildLocalReply(clean, state, ctx);
-      history.push({ role: 'ai', text: result.text });
-      if (result.chips && result.chips.length) {
-        activeChips = result.chips;
+      // Prefer live Gemini AI for natural, human conversation; fallback locally only if unavailable
+      const remote = await tryRemoteAI(clean, state, history);
+      const statusEl = document.getElementById('ai-status-line');
+      if (remote && remote.live) {
+        if (statusEl) statusEl.textContent = 'JR Consultor · IA ao vivo (Gemini)';
+        history.push({ role: 'ai', text: remote.text });
+        activeChips = [];
         renderChips();
+      } else {
+        const local = buildLocalReply(clean, state, ctx);
+        if (statusEl) {
+          const reason = remote && remote.error ? ` (${remote.error.slice(0, 60)})` : '';
+          statusEl.textContent = `Modo offline${reason}`;
+        }
+        history.push({ role: 'ai', text: local.text });
+        if (local.chips && local.chips.length) {
+          activeChips = local.chips;
+          renderChips();
+        }
       }
       renderMsgs(false);
     }
