@@ -205,7 +205,9 @@
         const sampleName = chosen
           ? (chosen.name || chosen.firstName || 'Janaína')
           : ((state.userProfile && state.userProfile.name) || 'Janaína');
-        const sampleGreeting = (state.userProfile && state.userProfile.greeting) || 'Olá';
+        const sampleGreeting = FinApp.resolveGreeting
+          ? FinApp.resolveGreeting(state.userProfile, sampleName)
+          : ((state.userProfile && state.userProfile.greeting) || 'Olá');
         const rawT = (titleInput && titleInput.value.trim()) || '{nome}, Feliz Natal! 🎄';
         const rawB = (bodyInput && bodyInput.value.trim()) || 'Que sua carteira esteja cheia de conquistas!';
         prevTitle.textContent = FinApp.push.personalizeText(rawT, sampleName, sampleGreeting) || 'Novo aviso';
@@ -1541,11 +1543,11 @@
           </div>
         </div>
         <div class="field">
-          <label for="prof-greeting">Saudação</label>
-          <select id="prof-greeting">
-            <option value="Bem-vinda" ${prof.greeting === 'Bem-vinda' ? 'selected' : ''}>Bem-vinda</option>
-            <option value="Bem-vindo" ${prof.greeting === 'Bem-vindo' ? 'selected' : ''}>Bem-vindo</option>
-            <option value="Olá" ${prof.greeting === 'Olá' ? 'selected' : ''}>Olá</option>
+          <label for="prof-sex">Sexo</label>
+          <select id="prof-sex">
+            <option value="F" ${(prof.sex === 'F' || (!prof.sex && prof.greeting === 'Bem-vinda')) ? 'selected' : ''}>Feminino</option>
+            <option value="M" ${(prof.sex === 'M' || (!prof.sex && prof.greeting === 'Bem-vindo')) ? 'selected' : ''}>Masculino</option>
+            <option value="O" ${(prof.sex === 'O' || (!prof.sex && prof.greeting === 'Olá')) ? 'selected' : ''}>Prefiro não informar</option>
           </select>
         </div>
         <div class="field">
@@ -1595,15 +1597,19 @@
 
     document.getElementById('profile-form').addEventListener('submit', async (e) => {
       e.preventDefault();
+      const sexVal = document.getElementById('prof-sex').value;
+      const nameVal = document.getElementById('prof-name').value.trim();
+      const autoGreeting = FinApp.resolveGreeting ? FinApp.resolveGreeting({ sex: sexVal }, nameVal) : 'Olá';
       const next = {
-        greeting: document.getElementById('prof-greeting').value,
-        name: document.getElementById('prof-name').value.trim(),
+        sex: sexVal,
+        greeting: autoGreeting,
+        name: nameVal,
         photo: pendingPhoto
       };
       await FinApp.db.putSetting('user-profile', next);
       state.userProfile = next;
       try {
-        localStorage.setItem('jr_finance_cached_profile_v1', JSON.stringify({ greeting: next.greeting, name: next.name }));
+        localStorage.setItem('jr_finance_cached_profile_v1', JSON.stringify({ sex: next.sex, greeting: next.greeting, name: next.name }));
       } catch (_) {}
       closeModal();
       render();
@@ -1825,16 +1831,17 @@
           showToast('Bem-vindo(a)!');
         } else if (authMode === 'signup') {
           const fullName = (document.getElementById('auth-name').value || '').trim();
-          const chosenGreeting = (document.getElementById('auth-greeting') && document.getElementById('auth-greeting').value) || 'Bem-vinda';
-          const result = await FinApp.cloud.signUp(email, password, fullName);
+          const sexVal = (document.getElementById('auth-sex') && document.getElementById('auth-sex').value) || '';
+          const autoGreeting = FinApp.resolveGreeting ? FinApp.resolveGreeting({ sex: sexVal }, fullName) : 'Olá';
+          const result = await FinApp.cloud.signUp(email, password, fullName, sexVal);
           if (result.needsConfirmation) {
-            try { localStorage.setItem('jr_finance_pending_profile', JSON.stringify({ greeting: chosenGreeting, name: fullName })); } catch (_) {}
+            try { localStorage.setItem('jr_finance_pending_profile', JSON.stringify({ sex: sexVal, greeting: autoGreeting, name: fullName })); } catch (_) {}
             showAuthMsg('success', 'Conta criada! Verifique seu e-mail para confirmar o cadastro e depois clique em Entrar.');
           } else {
             await enterCloudSession(result.session);
             setupAutoPushSubscription();
-            if (fullName || chosenGreeting) {
-              const prof = { greeting: chosenGreeting, name: fullName };
+            if (fullName || sexVal) {
+              const prof = { sex: sexVal, greeting: autoGreeting, name: fullName };
               await FinApp.db.putSetting('user-profile', prof);
               state.userProfile = prof;
               render();
@@ -2432,7 +2439,7 @@
     }
   }
 
-  const APP_VERSION = '46';
+  const APP_VERSION = '47';
   const SEEN_VERSION_KEY = 'jr_finance_seen_version';
   let splashStartedAt = 0;
   let splashTimer = null;
@@ -2461,15 +2468,16 @@
     const greetEl = document.getElementById('welcome-splash-greeting');
     if (!greetEl) return;
     const prof = state.userProfile || {};
-    const greeting = prof.greeting || 'Bem-vinda';
     let name = (prof.name || '').trim();
     if (!name && state.user && state.user.full_name) {
       name = state.user.full_name.trim();
     }
+    const merged = { ...prof, sex: prof.sex || (state.user && state.user.sex) || '' };
+    const greeting = FinApp.resolveGreeting ? FinApp.resolveGreeting(merged, name) : (prof.greeting || 'Olá');
     greetEl.textContent = name ? `${greeting}, ${name}` : greeting;
     try {
       if (name || greeting) {
-        localStorage.setItem('jr_finance_cached_profile_v1', JSON.stringify({ greeting, name }));
+        localStorage.setItem('jr_finance_cached_profile_v1', JSON.stringify({ sex: merged.sex, greeting, name }));
       }
     } catch (_) {}
   }
@@ -3052,7 +3060,9 @@
     const readAtBefore = getNotifReadAt();
     const prof = state.userProfile || {};
     const myName = prof.name || (state.user && state.user.full_name) || '';
-    const myGreet = prof.greeting || 'Olá';
+    const myGreet = FinApp.resolveGreeting
+      ? FinApp.resolveGreeting({ ...prof, sex: prof.sex || (state.user && state.user.sex) || '' }, myName)
+      : (prof.greeting || 'Olá');
 
     const canAskPush = Boolean(
       state.user &&

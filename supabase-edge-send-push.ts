@@ -34,6 +34,44 @@ function extractFirstName(rawName: string): string {
   return first.charAt(0).toUpperCase() + first.slice(1);
 }
 
+function inferGreetingFromName(rawName: string): string {
+  const first = extractFirstName(rawName)
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  if (!first) return 'Olá';
+  const maleNames = new Set([
+    'lucas', 'matheus', 'mateus', 'nicolas', 'nikolas', 'marcos', 'jonas', 'elias',
+    'tobias', 'isaias', 'messias', 'jose', 'joao', 'pedro', 'gabriel', 'rafael',
+    'daniel', 'miguel', 'arthur', 'davi', 'heitor', 'bernardo', 'samuel', 'enzo',
+    'thiago', 'tiago', 'bruno', 'felipe', 'filipe', 'guilherme', 'gustavo', 'henrique',
+    'leonardo', 'rodrigo', 'eduardo', 'carlos', 'andre', 'marcelo', 'fernando',
+    'ricardo', 'paulo', 'vinicius', 'vitor', 'victor', 'caio', 'igor', 'yuri',
+    'alex', 'diego', 'douglas', 'fabio', 'junior', 'leandro', 'renan', 'samuel'
+  ]);
+  const femaleNames = new Set([
+    'alice', 'beatriz', 'raquel', 'carol', 'caroline', 'karol', 'ingrid', 'ester',
+    'esther', 'rute', 'ruth', 'noemi', 'iris', 'tais', 'thais', 'lilian', 'karen',
+    'yasmin', 'iassmin', 'emily', 'nicole', 'isabel', 'isabelle', 'isabele', 'aline',
+    'simone', 'denise', 'elaine', 'cristiane', 'viviane', 'regiane', 'rosane',
+    'solange', 'luciane', 'tatiane', 'daiane', 'josiane', 'fabiane', 'mariane',
+    'janaina', 'rafaela', 'maria', 'ana', 'julia', 'sofia', 'sophia', 'laura'
+  ]);
+  if (femaleNames.has(first)) return 'Bem-vinda';
+  if (maleNames.has(first)) return 'Bem-vindo';
+  if (first.endsWith('a')) return 'Bem-vinda';
+  if (first.endsWith('o')) return 'Bem-vindo';
+  return 'Olá';
+}
+
+function resolveGreeting(p: { sex?: string; greeting?: string }, name: string): string {
+  if (p.sex === 'F') return 'Bem-vinda';
+  if (p.sex === 'M') return 'Bem-vindo';
+  if (p.sex === 'O') return 'Olá';
+  if (p.greeting === 'Bem-vinda' || p.greeting === 'Bem-vindo') return p.greeting;
+  return inferGreetingFromName(name);
+}
+
 function personalizeText(template: string, firstName: string, greeting: string): string {
   let text = String(template || '');
   const nowMonth = PT_MONTHS[new Date().getMonth()] || '';
@@ -101,23 +139,27 @@ Deno.serve(async (req) => {
     const adminClient = createClient(supabaseUrl, serviceKey);
     const body = await req.json();
 
-    // Helper: load profile names from user_records
+    // Helper: load profile names from user_records (real columns: user_id, store, id, data)
     const loadProfilesMap = async () => {
-      const map = new Map<string, { name: string; firstName: string; greeting: string }>();
-      const { data: profiles } = await adminClient
+      const map = new Map<string, { name: string; firstName: string; greeting: string; sex: string }>();
+      const { data: profiles, error: profErr } = await adminClient
         .from('user_records')
-        .select('user_id, payload')
+        .select('user_id, data')
         .eq('store', 'settings')
-        .eq('record_id', 'user-profile');
+        .eq('id', 'user-profile');
+      if (profErr) console.warn('send-push loadProfilesMap error:', profErr.message);
 
       for (const row of profiles || []) {
-        const p = (row as { user_id: string; payload?: { name?: string; greeting?: string } }).payload || {};
+        const raw = (row as { user_id: string; data?: { value?: { name?: string; greeting?: string; sex?: string }; name?: string; greeting?: string; sex?: string } }).data || {};
+        const p = (raw.value && typeof raw.value === 'object') ? raw.value : raw;
         const name = String(p.name || '').trim();
-        const greeting = String(p.greeting || 'Olá').trim() || 'Olá';
+        const sex = String(p.sex || '').trim().toUpperCase();
+        const greeting = resolveGreeting({ sex, greeting: String(p.greeting || '') }, name);
         map.set(row.user_id, {
           name,
           firstName: extractFirstName(name),
-          greeting
+          greeting,
+          sex
         });
       }
       return map;
@@ -209,18 +251,13 @@ Deno.serve(async (req) => {
 
     const profilesMap = await loadProfilesMap();
 
-    // Fallback to auth metadata only if user has no profile name saved in user_records
-    const fallbackNames = new Map<string, string>();
-    const missingIds = [...new Set((subs || []).map((s) => s.user_id).filter((id) => {
-      const p = profilesMap.get(id);
-      return !p || !p.firstName;
-    }))];
-    if (missingIds.length > 0 && (titleTemplate.toLowerCase().includes('{nome}') || bodyTemplate.toLowerCase().includes('{nome}'))) {
-      const { data: usersRes } = await adminClient.auth.admin.listUsers({ perPage: 200 });
-      for (const u of usersRes?.users || []) {
-        const metaName = String((u.user_metadata && (u.user_metadata.full_name || u.user_metadata.name)) || '').trim();
-        if (metaName) fallbackNames.set(u.id, extractFirstName(metaName));
-      }
+    // Fallback to auth metadata for any user without profile name saved in user_records
+    const fallbackMeta = new Map<string, { firstName: string; sex: string }>();
+    const { data: usersRes } = await adminClient.auth.admin.listUsers({ perPage: 200 });
+    for (const u of usersRes?.users || []) {
+      const metaName = String((u.user_metadata && (u.user_metadata.full_name || u.user_metadata.name)) || '').trim();
+      const metaSex = String((u.user_metadata && u.user_metadata.sex) || '').trim().toUpperCase();
+      fallbackMeta.set(u.id, { firstName: extractFirstName(metaName), sex: metaSex });
     }
 
     let sent = 0;
@@ -230,8 +267,10 @@ Deno.serve(async (req) => {
     await Promise.all(
       (subs || []).map(async (sub) => {
         const prof = profilesMap.get(sub.user_id);
-        const firstName = (prof && prof.firstName) || fallbackNames.get(sub.user_id) || '';
-        const greeting = (prof && prof.greeting) || 'Olá';
+        const meta = fallbackMeta.get(sub.user_id);
+        const firstName = (prof && prof.firstName) || (meta && meta.firstName) || '';
+        const sex = (prof && prof.sex) || (meta && meta.sex) || '';
+        const greeting = resolveGreeting({ sex, greeting: prof && prof.greeting }, firstName);
 
         const personalTitle = personalizeText(titleTemplate, firstName, greeting) || 'Novo aviso';
         const personalBody = personalizeText(bodyTemplate, firstName, greeting);
@@ -274,6 +313,7 @@ Deno.serve(async (req) => {
         removed: staleIds.length,
         savedInApp,
         inAppError,
+        profilesFound: profilesMap.size,
         lastError
       }),
       { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }

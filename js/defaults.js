@@ -4,6 +4,48 @@
   // Contas administradoras (únicas que veem notas internas / evolução do app)
   FinApp.ADMIN_EMAILS = ['barros.rafaela@outlook.com'];
 
+  FinApp.inferGreetingFromName = function (rawName) {
+    const clean = String(rawName || '').trim().replace(/\s+/g, ' ');
+    if (!clean) return 'Olá';
+    const first = clean.split(' ')[0]
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+    const maleNames = new Set([
+      'lucas', 'matheus', 'mateus', 'nicolas', 'nikolas', 'marcos', 'jonas', 'elias',
+      'tobias', 'isaias', 'messias', 'jose', 'joao', 'pedro', 'gabriel', 'rafael',
+      'daniel', 'miguel', 'arthur', 'davi', 'heitor', 'bernardo', 'samuel', 'enzo',
+      'thiago', 'tiago', 'bruno', 'felipe', 'filipe', 'guilherme', 'gustavo', 'henrique',
+      'leonardo', 'rodrigo', 'eduardo', 'carlos', 'andre', 'marcelo', 'fernando',
+      'ricardo', 'paulo', 'vinicius', 'vitor', 'victor', 'caio', 'igor', 'yuri',
+      'alex', 'diego', 'douglas', 'fabio', 'junior', 'leandro', 'renan'
+    ]);
+    const femaleNames = new Set([
+      'alice', 'beatriz', 'raquel', 'carol', 'caroline', 'karol', 'ingrid', 'ester',
+      'esther', 'rute', 'ruth', 'noemi', 'iris', 'tais', 'thais', 'lilian', 'karen',
+      'yasmin', 'iassmin', 'emily', 'nicole', 'isabel', 'isabelle', 'isabele', 'aline',
+      'simone', 'denise', 'elaine', 'cristiane', 'viviane', 'regiane', 'rosane',
+      'solange', 'luciane', 'tatiane', 'daiane', 'josiane', 'fabiane', 'mariane',
+      'janaina', 'rafaela', 'maria', 'ana', 'julia', 'sofia', 'sophia', 'laura'
+    ]);
+    if (femaleNames.has(first)) return 'Bem-vinda';
+    if (maleNames.has(first)) return 'Bem-vindo';
+    if (first.endsWith('a')) return 'Bem-vinda';
+    if (first.endsWith('o')) return 'Bem-vindo';
+    return 'Olá';
+  };
+
+  FinApp.resolveGreeting = function (profile, fallbackName) {
+    const p = profile || {};
+    if (p.sex === 'F') return 'Bem-vinda';
+    if (p.sex === 'M') return 'Bem-vindo';
+    if (p.sex === 'O') return 'Olá';
+    const name = String(p.name || fallbackName || '').trim();
+    if (name) return FinApp.inferGreetingFromName(name);
+    if (p.greeting === 'Bem-vinda' || p.greeting === 'Bem-vindo') return p.greeting;
+    return 'Olá';
+  };
+
   FinApp.TAB_META = {
     resumo: {
       title: 'JR Finance',

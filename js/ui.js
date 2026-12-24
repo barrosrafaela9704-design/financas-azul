@@ -238,11 +238,12 @@
 
   function getGreetingInfo(state) {
     const prof = state.userProfile || {};
-    const greeting = prof.greeting || 'Bem-vinda';
     let name = (prof.name || '').trim();
     if (!name && state.user && state.user.full_name) {
       name = state.user.full_name.trim();
     }
+    const merged = { ...prof, sex: prof.sex || (state.user && state.user.sex) || '' };
+    const greeting = FinApp.resolveGreeting ? FinApp.resolveGreeting(merged, name) : (prof.greeting || 'Olá');
     return { greeting, name: name || 'Seu nome' };
   }
 

@@ -73,6 +73,7 @@
     const nowSec = Math.floor(Date.now() / 1000);
     const expiresAt = payload.expires_at || (nowSec + (Number(payload.expires_in) || 3600));
     const metaName = (payload.user.user_metadata && (payload.user.user_metadata.full_name || payload.user.user_metadata.name)) || '';
+    const metaSex = (payload.user.user_metadata && payload.user.user_metadata.sex) || '';
     return {
       access_token: payload.access_token,
       refresh_token: payload.refresh_token,
@@ -80,7 +81,8 @@
       user: {
         id: payload.user.id,
         email: payload.user.email,
-        full_name: metaName
+        full_name: metaName,
+        sex: metaSex
       }
     };
   }
@@ -169,15 +171,16 @@
     return session;
   }
 
-  async function signUp(email, password, fullName) {
+  async function signUp(email, password, fullName, sex) {
     const cleanEmail = String(email || '').trim().toLowerCase();
     const body = {
       email: cleanEmail,
       password: String(password || '')
     };
-    if (fullName && String(fullName).trim()) {
-      body.data = { full_name: String(fullName).trim() };
-    }
+    const meta = {};
+    if (fullName && String(fullName).trim()) meta.full_name = String(fullName).trim();
+    if (sex === 'F' || sex === 'M' || sex === 'O') meta.sex = sex;
+    if (Object.keys(meta).length) body.data = meta;
     const json = await authRequest('/signup', body);
     setLastEmail(cleanEmail);
     const session = normalizeSession(json);
