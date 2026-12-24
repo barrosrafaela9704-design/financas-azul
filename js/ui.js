@@ -88,12 +88,14 @@
     });
   }
 
-  function renderTxItem(state, tx) {
+  function renderTxItem(state, tx, opts) {
     const cat = findCat(state, tx.categoryId);
     const acc = findAcc(state, tx.accountId);
     const pm = tx.paymentMethod ? FinApp.getPaymentMethod(tx.paymentMethod) : null;
     const isIncome = tx.type === 'income';
     const isPaid = Boolean(tx.paid);
+    const isSumMode = Boolean(opts && opts.selectMode);
+    const isSumChecked = isSumMode && Boolean(opts.selectedSet && opts.selectedSet.has(tx.id));
     const instBadge = tx.installmentTotal > 1
       ? `<span class="installment-tag">${tx.installmentNumber}/${tx.installmentTotal}</span>`
       : '';
@@ -103,6 +105,36 @@
     const statusBadge = isPaid
       ? `<span class="tx-badge paid">${isIncome ? 'Recebido' : 'Pago'}</span>`
       : `<span class="tx-badge pending">${isIncome ? 'A receber' : 'Pendente'}</span>`;
+
+    if (isSumMode) {
+      return `
+        <button
+          type="button"
+          class="tx-item sum-selectable ${isSumChecked ? 'selected' : ''}"
+          data-action="toggle-sum-select"
+          data-id="${esc(tx.id)}"
+        >
+          <span class="card-sel-check ${isSumChecked ? 'checked' : ''}">${isSumChecked ? CHECK_SVG : ''}</span>
+          <span class="tx-icon" style="background:${isIncome ? '#EAF4F0' : '#EEF2F7'};color:${isIncome ? '#0D4F3E' : '#0B2A4A'}">
+            ${FinApp.renderCategoryIcon(cat, 18)}
+          </span>
+          <span class="tx-info">
+            <span class="tx-desc" style="display:block">${esc(tx.description || cat.name)}${instBadge}</span>
+            <span class="tx-meta">
+              <span>${esc(cat.name)}</span>
+              <span class="tx-badge pay">${esc(payLabel)}</span>
+              ${statusBadge}
+            </span>
+          </span>
+          <span class="tx-right">
+            <span class="tx-amount ${isIncome ? 'income' : 'expense'}" style="display:block">
+              ${isIncome ? '+' : '-'} ${FinApp.formatBRL(tx.amount)}
+            </span>
+            <span class="tx-date" style="display:block">${FinApp.formatDayMonth(tx.date)}</span>
+          </span>
+        </button>
+      `;
+    }
 
     return `
       <div class="tx-swipe-wrap" data-swipe-id="${esc(tx.id)}">
@@ -478,8 +510,21 @@
     const filteredTotalMonth = round2(filteredPaid + filteredOpen);
     const filteredNet = round2(filteredIn - filteredTotalMonth);
 
+    const isSumMode = Boolean(state.sumSelectMode);
+    const sumSet = new Set(state.sumSelectedIds || []);
+    const sumItems = isSumMode ? filtered.filter((t) => sumSet.has(t.id)) : [];
+    const hasInstallments = filtered.some((t) => t.installmentTotal > 1);
+    const sumExp = round2(sumItems.filter((t) => t.type === 'expense').reduce((s, t) => s + (Number(t.amount) || 0), 0));
+    const sumInc = round2(sumItems.filter((t) => t.type === 'income').reduce((s, t) => s + (Number(t.amount) || 0), 0));
+    const sumDisplay = sumInc > 0 && sumExp > 0
+      ? `${FinApp.formatBRL(round2(sumInc - sumExp), true)}`
+      : FinApp.formatBRL(sumExp > 0 ? sumExp : sumInc);
+    const sumSubLabel = sumInc > 0 && sumExp > 0
+      ? `+ ${FinApp.formatBRL(sumInc)} / − ${FinApp.formatBRL(sumExp)}`
+      : `${sumItems.length} ${sumItems.length === 1 ? 'selecionada' : 'selecionadas'}`;
+
     const listHtml = filtered.length
-      ? `<div class="tx-list">${filtered.map((t) => renderTxItem(state, t)).join('')}</div>`
+      ? `<div class="tx-list">${filtered.map((t) => renderTxItem(state, t, { selectMode: isSumMode, selectedSet: sumSet })).join('')}</div>`
       : `
         <div class="empty-state">
           <div class="empty-icon">
@@ -555,6 +600,7 @@
           <div class="card-header">
             <h2 class="card-title">${filtered.length} ${filtered.length === 1 ? 'lançamento' : 'lançamentos'}</h2>
             <div style="display:flex;gap:8px;align-items:center">
+              ${filtered.length ? `<button class="sum-toggle-btn ${isSumMode ? 'active' : ''}" data-action="toggle-sum-mode" title="Selecionar contas ou parcelas para somar">${isSumMode ? 'Concluir' : 'Somar'}</button>` : ''}
               <button class="card-link" data-action="smart-group-tx" title="Reorganizar agrupando por categoria">Agrupar</button>
               <button class="card-link" data-action="open-import">Importar</button>
               <button class="card-link" data-action="new-tx">+ Adicionar</button>
@@ -562,6 +608,23 @@
           </div>
           ${listHtml}
         </div>
+        ${isSumMode ? `
+          <div class="sum-floating-bar" role="status" aria-live="polite">
+            <div class="sum-floating-top">
+              <div class="sum-floating-val">
+                <span class="sum-floating-kicker">Soma</span>
+                <strong>${sumDisplay}</strong>
+                <span class="sum-floating-count">${sumSubLabel}</span>
+              </div>
+              <button type="button" class="sum-close-btn" data-action="toggle-sum-mode" aria-label="Fechar soma">×</button>
+            </div>
+            <div class="sum-floating-actions">
+              ${hasInstallments ? `<button type="button" class="sum-chip" data-action="sum-select-installments">Só parcelas</button>` : ''}
+              <button type="button" class="sum-chip" data-action="sum-select-all">${sumItems.length === filtered.length && filtered.length > 0 ? 'Desmarcar' : 'Todas'}</button>
+              ${sumItems.length ? `<button type="button" class="sum-chip subtle" data-action="sum-clear">Limpar</button>` : ''}
+            </div>
+          </div>
+        ` : ''}
       </div>
     `;
   }
@@ -730,6 +793,10 @@
         const isSelMode = Boolean(state.cardSelectMode && state.cardSelectMode[acc.id]);
         const selSet = new Set(state.selectedTxIds || []);
         const selectedInCard = selectedItems.filter((it) => selSet.has(it.id));
+        const hasCardInstallments = selectedItems.some((it) => it.installmentTotal > 1);
+        const selCardSum = Math.round(
+          selectedInCard.reduce((s, it) => s + (it.type === 'income' ? -(Number(it.amount) || 0) : (Number(it.amount) || 0)), 0) * 100
+        ) / 100;
 
         invoiceSectionHtml = `
           <div class="invoice-section">
@@ -748,14 +815,23 @@
               </div>
               ${isSelMode && selectedItems.length ? `
                 <div class="bulk-bar">
-                  <button type="button" class="bulk-btn" data-action="select-all-card-tx" data-id="${esc(acc.id)}" data-month="${esc(selectedMonth)}">
-                    ${selectedInCard.length === selectedItems.length ? 'Desmarcar' : 'Todos'} (${selectedInCard.length}/${selectedItems.length})
-                  </button>
+                  <div style="display:flex;gap:5px;flex-wrap:wrap">
+                    <button type="button" class="bulk-btn" data-action="select-all-card-tx" data-id="${esc(acc.id)}" data-month="${esc(selectedMonth)}">
+                      ${selectedInCard.length === selectedItems.length ? 'Desmarcar' : 'Todos'} (${selectedInCard.length}/${selectedItems.length})
+                    </button>
+                    ${hasCardInstallments ? `<button type="button" class="bulk-btn" data-action="select-installments-card-tx" data-id="${esc(acc.id)}" data-month="${esc(selectedMonth)}">Parcelas</button>` : ''}
+                  </div>
                   <div style="display:flex;gap:5px">
                     <button type="button" class="bulk-btn edit" data-action="bulk-edit-tx" ${selectedInCard.length === 0 ? 'disabled' : ''}>Editar</button>
                     <button type="button" class="bulk-btn del" data-action="bulk-delete-tx" ${selectedInCard.length === 0 ? 'disabled' : ''}>Excluir</button>
                   </div>
                 </div>
+                ${selectedInCard.length > 0 ? `
+                  <div class="bulk-sum-strip">
+                    <span>Soma (${selectedInCard.length} ${selectedInCard.length === 1 ? 'selecionada' : 'selecionadas'})</span>
+                    <strong>${FinApp.formatBRL(Math.abs(selCardSum))}</strong>
+                  </div>
+                ` : ''}
               ` : ''}
               ${selectedItems.length
                 ? selectedItems.map((it) => {

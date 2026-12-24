@@ -31,6 +31,8 @@
     pushSubscribed: false,
     cardSelectMode: {},
     selectedTxIds: [],
+    sumSelectMode: false,
+    sumSelectedIds: [],
     habitAmount: 20,
     habitFreq: 'week'
   };
@@ -2222,6 +2224,8 @@
         state.selectedCardMonths = {};
         state.cardSelectMode = {};
         state.selectedTxIds = [];
+        state.sumSelectMode = false;
+        state.sumSelectedIds = [];
         state.pushSubscribed = false;
         state.notifications = [];
         state.pushRecipients = [];
@@ -2250,6 +2254,63 @@
             }).catch(() => {});
           }
         }
+      } else if (action === 'toggle-sum-mode') {
+        state.sumSelectMode = !state.sumSelectMode;
+        if (!state.sumSelectMode) state.sumSelectedIds = [];
+        render();
+      } else if (action === 'toggle-sum-select') {
+        const tid = target.dataset.id;
+        const cur = new Set(state.sumSelectedIds || []);
+        if (cur.has(tid)) cur.delete(tid);
+        else cur.add(tid);
+        state.sumSelectedIds = Array.from(cur);
+        render();
+      } else if (action === 'sum-clear') {
+        state.sumSelectedIds = [];
+        render();
+      } else if (action === 'sum-select-all' || action === 'sum-select-installments') {
+        const f = state.filters;
+        const q = (f.search || '').trim().toLowerCase();
+        const visible = state.transactions.filter((tx) => {
+          if (!tx.date || !tx.date.startsWith(state.currentMonth)) return false;
+          if (f.accountId !== 'all' && tx.accountId !== f.accountId) return false;
+          if (f.categoryId !== 'all' && tx.categoryId !== f.categoryId) return false;
+          if (f.paymentMethod && f.paymentMethod !== 'all' && (tx.paymentMethod || '') !== f.paymentMethod) return false;
+          if (f.type === 'income' && tx.type !== 'income') return false;
+          if (f.type === 'expense' && !(tx.type === 'expense' && tx.paid)) return false;
+          if (f.type === 'open' && !(tx.type === 'expense' && !tx.paid)) return false;
+          if (q) {
+            const cat = state.categories.find((c) => c.id === tx.categoryId) || { name: '' };
+            const acc = state.accounts.find((a) => a.id === tx.accountId) || { name: '' };
+            const pm = tx.paymentMethod ? FinApp.getPaymentMethod(tx.paymentMethod).label : '';
+            const hay = `${tx.description || ''} ${tx.notes || ''} ${cat.name} ${acc.name} ${pm}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        });
+        if (action === 'sum-select-installments') {
+          state.sumSelectedIds = visible.filter((t) => t.installmentTotal > 1).map((t) => t.id);
+        } else {
+          const cur = new Set(state.sumSelectedIds || []);
+          const allSelected = visible.length > 0 && visible.every((t) => cur.has(t.id));
+          state.sumSelectedIds = allSelected ? [] : visible.map((t) => t.id);
+        }
+        render();
+      } else if (action === 'select-installments-card-tx') {
+        const accId = target.dataset.id;
+        const mk = target.dataset.month;
+        const instItems = state.transactions.filter(
+          (t) => t.accountId === accId && t.date && t.date.startsWith(mk) && t.installmentTotal > 1
+        );
+        const cur = new Set(state.selectedTxIds || []);
+        const allSelected = instItems.length > 0 && instItems.every((it) => cur.has(it.id));
+        if (allSelected) {
+          instItems.forEach((it) => cur.delete(it.id));
+        } else {
+          instItems.forEach((it) => cur.add(it.id));
+        }
+        state.selectedTxIds = Array.from(cur);
+        render();
       } else if (action === 'toggle-card-select') {
         const accId = target.dataset.id;
         state.cardSelectMode = state.cardSelectMode || {};
@@ -2439,7 +2500,7 @@
     }
   }
 
-  const APP_VERSION = '47';
+  const APP_VERSION = '48';
   const SEEN_VERSION_KEY = 'jr_finance_seen_version';
   let splashStartedAt = 0;
   let splashTimer = null;
