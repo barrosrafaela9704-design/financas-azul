@@ -2980,22 +2980,37 @@ body.values-hidden .history-month-sub {
   .modal-sheet { border-radius: 24px; max-height: 88dvh; max-width: 600px; }
 }
 
+/* Hidden on mobile; revealed inside executive dark sidebar on desktop */
+.sidebar-brand {
+  display: none;
+}
+
 /* ==========================================================================
    iPad / Tablet Full-Screen Extended Layout (min-width: 768px)
    ========================================================================== */
 @media (min-width: 768px) {
   html, body {
-    background: var(--bg-app);
+    background: #EDF1F7;
   }
   .app-shell {
     max-width: none;
     width: 100%;
     box-shadow: none;
+    background: #EDF1F7;
+  }
+  .card,
+  .account-card,
+  .inv-card,
+  .extrato-summary-card,
+  .reserve-hero {
+    border-color: rgba(11, 42, 74, 0.1);
+    box-shadow: 0 4px 18px rgba(11, 42, 74, 0.06);
   }
   .app-header {
     border-bottom-left-radius: 0;
     border-bottom-right-radius: 0;
-    padding: 16px 28px 16px;
+    padding: 18px 28px;
+    box-shadow: 0 8px 24px rgba(11, 42, 74, 0.18);
   }
   .header-inner.header-centered,
   .month-nav {
@@ -3004,7 +3019,18 @@ body.values-hidden .history-month-sub {
     margin-right: auto;
   }
   .brand-hero-logo {
-    height: 76px;
+    height: 88px;
+    filter: brightness(1.06) drop-shadow(0 4px 14px rgba(0, 0, 0, 0.28));
+  }
+  .header-gold-rule {
+    width: 68px;
+    height: 2px;
+    background: linear-gradient(90deg, transparent 0%, #F2D680 50%, transparent 100%);
+  }
+  .app-subtitle.banner-subtitle {
+    font-size: 0.72rem;
+    opacity: 0.96;
+    letter-spacing: 0.18em;
   }
   .update-banner {
     max-width: 1360px;
@@ -3116,51 +3142,102 @@ body.values-hidden .history-month-sub {
    ========================================================================== */
 @media (min-width: 1080px) {
   .app-shell {
-    padding-left: 232px;
+    padding-left: 248px;
   }
   .bottom-nav {
     top: 0;
     left: 0;
     right: auto;
     bottom: 0;
-    width: 232px;
+    width: 248px;
     height: 100dvh;
-    padding: 26px 14px 24px;
+    padding: 22px 14px 24px;
     transform: none;
     display: flex;
     flex-direction: column;
     justify-content: flex-start;
     gap: 6px;
     border-top: none;
-    border-right: 1px solid var(--border);
-    box-shadow: 4px 0 24px rgba(11, 42, 74, 0.04);
-    background: #FFFFFF;
+    border-right: 1px solid rgba(232, 201, 111, 0.22);
+    box-shadow: 6px 0 28px rgba(11, 42, 74, 0.16);
+    background: linear-gradient(180deg, #0B2A4A 0%, #0F3257 60%, #0A233E 100%);
+    backdrop-filter: none;
+  }
+  .sidebar-brand {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 6px 10px 16px;
+    margin-bottom: 6px;
+  }
+  .sidebar-brand-logo {
+    height: 82px;
+    width: auto;
+    max-width: 100%;
+    object-fit: contain;
+    filter: brightness(1.08) drop-shadow(0 4px 14px rgba(0, 0, 0, 0.32));
+  }
+  .sidebar-brand-rule {
+    width: 72px;
+    height: 1.5px;
+    border-radius: 999px;
+    margin-top: 10px;
+    background: linear-gradient(90deg, transparent 0%, #E8C96F 50%, transparent 100%);
   }
   .nav-item {
     flex-direction: row;
     justify-content: flex-start;
     gap: 12px;
     padding: 11px 14px;
-    font-size: 0.88rem;
-    border-radius: 13px;
+    font-size: 0.9rem;
+    font-weight: 600;
+    border-radius: 12px;
     width: 100%;
+    color: rgba(255, 255, 255, 0.78);
+    border-left: 3px solid transparent;
   }
-  .nav-icon-wrap {
+  .nav-item .nav-icon-wrap {
     width: 34px;
     height: 34px;
     flex-shrink: 0;
-  }
-  .nav-item.active {
-    background: var(--item-soft);
+    color: rgba(255, 255, 255, 0.85);
+    opacity: 0.9;
+    background: transparent;
   }
   .nav-item:hover {
-    background: var(--surface-soft);
+    background: rgba(255, 255, 255, 0.08);
+    color: #FFFFFF;
+  }
+  .nav-item.active {
+    background: rgba(255, 255, 255, 0.14);
+    color: #FFFFFF;
+    font-weight: 800;
+    border-left-color: #E8C96F;
+  }
+  .nav-item.active .nav-icon-wrap {
+    background: rgba(232, 201, 111, 0.18);
+    color: #F4DE9B;
+    opacity: 1;
+    transform: none;
   }
   .nav-item.active:hover {
-    background: var(--item-soft);
+    background: rgba(255, 255, 255, 0.18);
   }
   .app-header {
     padding: 18px 36px;
+  }
+  .brand-hero-logo {
+    height: 98px;
+    filter: brightness(1.08) drop-shadow(0 6px 18px rgba(0, 0, 0, 0.3));
+  }
+  .card-title {
+    font-size: 1.02rem;
+  }
+  .welcome-text {
+    font-size: 1.16rem;
+  }
+  .month-label-btn {
+    font-size: 1.02rem;
   }
   .app-main {
     padding: 26px 36px 96px;
