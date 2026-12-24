@@ -346,6 +346,14 @@
       };
     }
 
+    // Casual greetings
+    if (/^(oi|ola|hello|hi|hey|bom dia|boa tarde|boa noite|e ai|eai|tudo bem|opa)\b/.test(q)) {
+      return {
+        text: `Olá! Tudo ótimo por aqui. Em **${monthName}** sua previsão está em **${brl(t.projectedBalance, true)}**. Me conta: o que você quer analisar ou planejar hoje?`,
+        chips: ['Analise minhas finanças', 'Onde cortar gastos?', 'Como juntar dinheiro?']
+      };
+    }
+
     // Default smart reply with live snapshot
     return {
       text: `Sobre *"${question}"*: olhando **${monthName}**, você tem **${brl(t.income)}** de entradas, **${brl(t.expense)}** de saídas (previsão: **${brl(t.projectedBalance, true)}**) e **${brl(snap.totalSaved)}** guardados.\n\nQuer que eu faça um **diagnóstico completo** ou aponte **onde cortar gastos** agora?`,
@@ -360,7 +368,7 @@
       if (!session || !session.access_token) return { error: 'Entre na sua conta para usar a IA ao vivo.' };
       const snap = buildFinancialSnapshot(state);
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 14000);
+      const timer = setTimeout(() => ctrl.abort(), 25000);
       const res = await fetch(`${SUPABASE_URL}/functions/v1/jr-ai`, {
         method: 'POST',
         headers: {

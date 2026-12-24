@@ -1,9 +1,4 @@
-// Supabase Edge Function OPCIONAL: jr-ai (Google Gemini gratuito!)
-// Se você quiser respostas com IA generativa ao vivo (além do motor local inteligente):
-// 1. Pegue uma chave gratuita em https://aistudio.google.com/apikey
-// 2. Em Supabase -> Funções de Borda -> Segredos, adicione: GEMINI_API_KEY = sua_chave
-// 3. Crie a função com nome: jr-ai e cole este código!
-
+// Supabase Edge Function: jr-ai (Google Gemini ao vivo — resposta rápida ~1s!)
 import { createClient } from 'npm:@supabase/supabase-js@2.49.4';
 
 const corsHeaders = {
@@ -11,6 +6,57 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS'
 };
+
+async function callGemini(apiKey: string, model: string, payload: Record<string, unknown>) {
+  const body = model.includes('2.5-flash') && !model.includes('lite')
+    ? {
+        ...payload,
+        generationConfig: {
+          ...(payload.generationConfig as Record<string, unknown>),
+          thinkingConfig: { thinkingBudget: 0 }
+        }
+      }
+    : payload;
+
+  const res = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey
+      },
+      body: JSON.stringify(body)
+    }
+  );
+  const data = await res.json().catch(() => ({}));
+  const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+  return { ok: res.ok && Boolean(txt), status: res.status, text: txt, error: data?.error?.message || '' };
+}
+
+async function discoverModels(apiKey: string): Promise<string[]> {
+  try {
+    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=100', {
+      headers: { 'x-goog-api-key': apiKey }
+    });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return (data?.models || [])
+      .filter((m: { name?: string; supportedGenerationMethods?: string[] }) =>
+        Array.isArray(m.supportedGenerationMethods) &&
+        m.supportedGenerationMethods.includes('generateContent') &&
+        typeof m.name === 'string' &&
+        m.name.includes('gemini') &&
+        !m.name.includes('tts') &&
+        !m.name.includes('image') &&
+        !m.name.includes('embedding') &&
+        !m.name.includes('audio')
+      )
+      .map((m: { name: string }) => m.name.replace(/^models\//, ''));
+  } catch (_) {
+    return [];
+  }
+}
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
@@ -36,7 +82,7 @@ Deno.serve(async (req) => {
       });
     }
 
-    const geminiKey = Deno.env.get('GEMINI_API_KEY') ?? '';
+    const geminiKey = (Deno.env.get('GEMINI_API_KEY') ?? '').trim();
     if (!geminiKey) {
       return new Response(JSON.stringify({ error: 'GEMINI_API_KEY não configurada' }), {
         status: 503,
@@ -66,43 +112,48 @@ Deno.serve(async (req) => {
     const payload = {
       systemInstruction: { parts: [{ text: systemPrompt }] },
       contents,
-      generationConfig: { temperature: 0.78, maxOutputTokens: 700 }
+      generationConfig: { temperature: 0.78, maxOutputTokens: 520 }
     };
 
-    const models = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
-    let reply = '';
-    let lastErr = '';
+    // Fast path: try current fast models directly (no extra discovery round-trip!)
+    const fastModels = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-flash-latest'];
+    const errors: string[] = [];
+    let tried = new Set<string>();
 
-    for (const model of models) {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-goog-api-key': geminiKey
-          },
-          body: JSON.stringify(payload)
-        }
-      );
-      const data = await res.json().catch(() => ({}));
-      const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-      if (res.ok && txt) {
-        reply = txt;
-        break;
+    for (const model of fastModels) {
+      tried.add(model);
+      const r = await callGemini(geminiKey, model, payload);
+      if (r.ok) {
+        return new Response(JSON.stringify({ reply: r.text, model }), {
+          status: 200,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+        });
       }
-      lastErr = `${model} (${res.status}): ${data?.error?.message || 'sem resposta'}`;
+      errors.push(`${model}(${r.status}): ${r.error || 'erro'}`);
+      // If key itself is invalid (401/403), don't waste time retrying
+      if (r.status === 401 || r.status === 403) break;
     }
 
-    if (!reply) {
-      return new Response(JSON.stringify({ error: lastErr || 'Resposta vazia da IA' }), {
-        status: 502,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' }
-      });
+    // Fallback: auto-discover any other live Gemini model on this key
+    if (!errors[0]?.includes('(401)') && !errors[0]?.includes('(403)')) {
+      const discovered = await discoverModels(geminiKey);
+      for (const model of discovered) {
+        if (tried.has(model)) continue;
+        tried.add(model);
+        const r = await callGemini(geminiKey, model, payload);
+        if (r.ok) {
+          return new Response(JSON.stringify({ reply: r.text, model }), {
+            status: 200,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          });
+        }
+        errors.push(`${model}(${r.status}): ${r.error || 'erro'}`);
+        if (tried.size >= 5) break;
+      }
     }
 
-    return new Response(JSON.stringify({ reply }), {
-      status: 200,
+    return new Response(JSON.stringify({ error: errors[0] || 'Resposta vazia da IA' }), {
+      status: 502,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' }
     });
   } catch (err) {
