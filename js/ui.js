@@ -633,26 +633,28 @@
           <div class="extrato-card-head">
             <div class="extrato-head-row">
               <h2 class="card-title">${filtered.length} ${filtered.length === 1 ? 'lançamento' : 'lançamentos'}</h2>
-              <div class="extrato-head-links">
-                <button type="button" class="card-link" data-action="smart-group-tx" title="Reorganizar agrupando por categoria">Agrupar</button>
-                <span class="head-dot" aria-hidden="true">·</span>
-                <button type="button" class="card-link" data-action="open-import">Importar</button>
-              </div>
             </div>
-            <div class="extrato-head-actions">
+            <div class="extrato-toolbar" role="toolbar" aria-label="Ações do extrato">
+              <button type="button" class="etb-btn add" data-action="new-tx" title="Adicionar lançamento">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                <span>Novo</span>
+              </button>
               ${unpaidFiltered.length ? `
-                <button type="button" class="extrato-sum-btn ${isSumMode ? 'active' : ''}" data-action="toggle-sum-mode" title="Somar contas e parcelas em aberto">
-                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M12 5v14M5 12h14"/>
-                  </svg>
-                  <span>${isSumMode ? 'Concluir soma' : 'Somar'}</span>
+                <span class="etb-sep" aria-hidden="true"></span>
+                <button type="button" class="etb-btn sum ${isSumMode ? 'active' : ''}" data-action="toggle-sum-mode" title="Somar contas e parcelas em aberto">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 7h8M8 12h.01M12 12h.01M16 12h.01M8 16h.01M12 16h.01M16 16h.01"/></svg>
+                  <span>${isSumMode ? 'Concluir' : 'Somar'}</span>
                 </button>
-              ` : '<span></span>'}
-              <button type="button" class="extrato-add-btn" data-action="new-tx">
-                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M12 5v14M5 12h14"/>
-                </svg>
-                <span>Adicionar</span>
+              ` : ''}
+              <span class="etb-sep" aria-hidden="true"></span>
+              <button type="button" class="etb-btn" data-action="smart-group-tx" title="Agrupar por categoria">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h6"/></svg>
+                <span>Agrupar</span>
+              </button>
+              <span class="etb-sep" aria-hidden="true"></span>
+              <button type="button" class="etb-btn" data-action="open-import" title="Importar extrato">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3m0 12-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+                <span>Importar</span>
               </button>
             </div>
           </div>
@@ -660,21 +662,29 @@
         </div>
         ${isSumMode ? `
           <div class="sum-floating-bar" role="status" aria-live="polite">
-            <div class="sum-floating-top">
-              <div class="sum-floating-eq-wrap">
-                <div class="sum-equation">${equationHtml}</div>
-                <div class="sum-floating-result">
-                  <span class="sum-floating-kicker">${sumItems.length} ${sumItems.length === 1 ? 'conta' : 'contas'}</span>
-                  <strong>${FinApp.formatBRL(sumTotal)}</strong>
-                </div>
+            <div class="sum-bar-head">
+              <div class="sum-bar-title">
+                <span class="sum-gold-dot" aria-hidden="true"></span>
+                <span>CALCULADORA${sumItems.length ? ` · ${sumItems.length} ${sumItems.length === 1 ? 'CONTA' : 'CONTAS'}` : ''}</span>
               </div>
               <button type="button" class="sum-close-btn" data-action="toggle-sum-mode" aria-label="Fechar soma">×</button>
             </div>
-            <div class="sum-floating-actions">
-              ${sumItems.length ? `<button type="button" class="sum-chip pay" data-action="sum-mark-paid">${CHECK_SVG}<span>${sumItems.length === 1 ? 'Marcar pago' : 'Marcar pagos'}</span></button>` : ''}
-              ${hasUnpaidInstallments ? `<button type="button" class="sum-chip" data-action="sum-select-installments">Só parcelas</button>` : ''}
-              <button type="button" class="sum-chip" data-action="sum-select-all">${sumItems.length === unpaidFiltered.length && unpaidFiltered.length > 0 ? 'Desmarcar' : 'Em aberto'}</button>
-              ${sumItems.length ? `<button type="button" class="sum-chip subtle" data-action="sum-clear">Limpar</button>` : ''}
+            <div class="sum-display-panel">
+              <div class="sum-equation">${equationHtml}</div>
+              <div class="sum-total-line">
+                <span class="sum-total-cur">R$</span>
+                <strong>${fmtNum(sumTotal)}</strong>
+              </div>
+            </div>
+            <div class="sum-gold-divider" aria-hidden="true"></div>
+            <div class="sum-filter-row">
+              ${hasUnpaidInstallments ? `<button type="button" class="sum-chip" data-action="sum-select-installments">Parcelas</button>` : ''}
+              <button type="button" class="sum-chip" data-action="sum-select-open">Em aberto</button>
+              <button type="button" class="sum-chip" data-action="sum-select-all">${sumItems.length === unpaidFiltered.length && unpaidFiltered.length > 0 ? 'Desmarcar' : 'Todas'}</button>
+            </div>
+            <div class="sum-bottom-row">
+              ${sumItems.length ? `<button type="button" class="sum-chip subtle" data-action="sum-clear">Limpar</button>` : '<span></span>'}
+              ${sumItems.length ? `<button type="button" class="sum-pay-btn" data-action="sum-mark-paid">${CHECK_SVG}<span>${sumItems.length === 1 ? 'Quitar' : `Quitar (${sumItems.length})`}</span></button>` : ''}
             </div>
           </div>
         ` : ''}

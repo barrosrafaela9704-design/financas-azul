@@ -2287,10 +2287,10 @@
         render();
         showToast(
           targets.length === 1
-            ? '1 conta marcada como paga!'
-            : `${targets.length} contas marcadas como pagas!`
+            ? '1 conta quitada com sucesso!'
+            : `${targets.length} contas quitadas com sucesso!`
         );
-      } else if (action === 'sum-select-all' || action === 'sum-select-installments') {
+      } else if (action === 'sum-select-all' || action === 'sum-select-installments' || action === 'sum-select-open') {
         const f = state.filters;
         const q = (f.search || '').trim().toLowerCase();
         const visible = state.transactions.filter((tx) => {
@@ -2313,6 +2313,8 @@
         });
         if (action === 'sum-select-installments') {
           state.sumSelectedIds = visible.filter((t) => t.installmentTotal > 1).map((t) => t.id);
+        } else if (action === 'sum-select-open') {
+          state.sumSelectedIds = visible.filter((t) => t.type === 'expense').map((t) => t.id);
         } else {
           const cur = new Set(state.sumSelectedIds || []);
           const allSelected = visible.length > 0 && visible.every((t) => cur.has(t.id));
@@ -2523,7 +2525,7 @@
     }
   }
 
-  const APP_VERSION = '50';
+  const APP_VERSION = '52';
   const SEEN_VERSION_KEY = 'jr_finance_seen_version';
   let splashStartedAt = 0;
   let splashTimer = null;
