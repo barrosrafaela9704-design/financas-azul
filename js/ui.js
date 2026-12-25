@@ -62,10 +62,11 @@
   function findAcc(state, id) {
     return state.accounts.find((a) => a.id === id) || {
       id: 'unknown',
-      name: 'Conta',
-      color: '#475569',
-      role: '',
-      initial: '??'
+      name: 'Conta removida',
+      color: '#64748B',
+      role: 'Removida',
+      initial: '—',
+      isRemoved: true
     };
   }
 

@@ -2195,18 +2195,53 @@
       } else if (action === 'delete-account') {
         const acc = state.accounts.find((a) => a.id === target.dataset.id);
         if (acc) {
-          const usedCount = state.transactions.filter((t) => t.accountId === acc.id).length;
-          const msg = usedCount > 0
-            ? `Remover "${acc.name}" da lista?\n\nAtenção: existem ${usedCount} lançamentos vinculados a esta conta (eles continuarão salvos no Extrato).`
-            : `Remover "${acc.name}" da lista de contas e cartões?`;
-          if (!confirm(msg)) return;
-          await FinApp.db.remove('accounts', acc.id);
-          await FinApp.db.putSetting('defaults-seeded', true);
-          if (state.filters.accountId === acc.id) state.filters.accountId = 'all';
-          delete state.selectedCardMonths[acc.id];
-          await reloadData();
-          render();
-          showToast(`${acc.name} removido.`);
+          const linkedTxs = state.transactions.filter((t) => t.accountId === acc.id);
+          const finalizeDelete = async (removeLinked) => {
+            if (removeLinked && linkedTxs.length) {
+              for (const lt of linkedTxs) {
+                await FinApp.db.remove('transactions', lt.id);
+              }
+            }
+            await FinApp.db.remove('accounts', acc.id);
+            await FinApp.db.putSetting('defaults-seeded', true);
+            if (state.filters.accountId === acc.id) state.filters.accountId = 'all';
+            delete state.selectedCardMonths[acc.id];
+            closeModal();
+            await reloadData();
+            render();
+            showToast(
+              removeLinked && linkedTxs.length
+                ? `${acc.name} e ${linkedTxs.length} ${linkedTxs.length === 1 ? 'lançamento removido' : 'lançamentos removidos'}.`
+                : `${acc.name} removido.`
+            );
+          };
+
+          if (linkedTxs.length === 0) {
+            if (!confirm(`Remover "${acc.name}" da lista de contas e cartões?`)) return;
+            await finalizeDelete(false);
+            return;
+          }
+
+          openModal(`Remover "${acc.name}"`, `
+            <div class="form-stack">
+              <p class="small-note" style="margin:0;line-height:1.5">
+                Existem <strong>${linkedTxs.length} ${linkedTxs.length === 1 ? 'lançamento vinculado' : 'lançamentos vinculados'}</strong> a esta conta. O que você deseja fazer?
+              </p>
+              <button type="button" class="btn btn-danger btn-block" id="del-acc-with-tx">
+                Apagar conta e os ${linkedTxs.length} ${linkedTxs.length === 1 ? 'lançamento' : 'lançamentos'}
+              </button>
+              <button type="button" class="btn btn-secondary btn-block" id="del-acc-keep-tx">
+                Apagar só a conta (manter no Extrato)
+              </button>
+              <button type="button" class="btn btn-block" id="del-acc-cancel" style="background:transparent;color:var(--text-muted,#64748B);box-shadow:none">Cancelar</button>
+            </div>
+          `);
+          const bWith = document.getElementById('del-acc-with-tx');
+          const bKeep = document.getElementById('del-acc-keep-tx');
+          const bCancel = document.getElementById('del-acc-cancel');
+          if (bWith) bWith.addEventListener('click', () => finalizeDelete(true));
+          if (bKeep) bKeep.addEventListener('click', () => finalizeDelete(false));
+          if (bCancel) bCancel.addEventListener('click', closeModal);
         }
       } else if (action === 'new-inv') {
         openInvestmentFormModal(null);
@@ -2647,7 +2682,7 @@
     }
   }
 
-  const APP_VERSION = '60';
+  const APP_VERSION = '61';
   const SEEN_VERSION_KEY = 'jr_finance_seen_version';
   let splashStartedAt = 0;
   let splashTimer = null;
