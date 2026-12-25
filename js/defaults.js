@@ -381,9 +381,10 @@
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
   };
 
-  FinApp.formatMonthLabel = function (monthKey) {
+  FinApp.formatMonthLabel = function (monthKey, capFirst) {
     const [y, m] = monthKey.split('-').map(Number);
-    return `${FinApp.MONTH_NAMES[m - 1]} ${y}`;
+    const label = `${FinApp.MONTH_NAMES[m - 1]} de ${y}`;
+    return capFirst ? (label.charAt(0).toUpperCase() + label.slice(1)) : label;
   };
 
   FinApp.formatMonthShort = function (monthKey) {

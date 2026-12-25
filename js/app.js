@@ -140,7 +140,7 @@
     if (els.themeColor) els.themeColor.setAttribute('content', meta.color);
 
     els.monthNav.hidden = !meta.showMonthNav;
-    els.monthLabel.textContent = FinApp.formatMonthLabel(state.currentMonth);
+    els.monthLabel.textContent = FinApp.formatMonthLabel(state.currentMonth, true);
     // Keep top month bar ultra-clean — month-end red/green status lives strictly on the Meses tab
     if (els.monthStatusPill) els.monthStatusPill.hidden = true;
 
@@ -2682,7 +2682,7 @@
     }
   }
 
-  const APP_VERSION = '61';
+  const APP_VERSION = '62';
   const SEEN_VERSION_KEY = 'jr_finance_seen_version';
   let splashStartedAt = 0;
   let splashTimer = null;
@@ -3310,6 +3310,32 @@
     });
   }
 
+  function bindFabScrollHide() {
+    const fab = document.getElementById('btn-new-tx');
+    if (!fab) return;
+    let lastY = window.scrollY || 0;
+    let idleTimer = null;
+
+    window.addEventListener('scroll', () => {
+      if (window.innerWidth >= 1080) {
+        fab.classList.remove('fab-scroll-hidden');
+        return;
+      }
+      const curY = window.scrollY || 0;
+      const dy = curY - lastY;
+      if (curY < 48 || dy < -6) {
+        fab.classList.remove('fab-scroll-hidden');
+      } else if (dy > 8) {
+        fab.classList.add('fab-scroll-hidden');
+      }
+      lastY = curY;
+      if (idleTimer) clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => {
+        fab.classList.remove('fab-scroll-hidden');
+      }, 650);
+    }, { passive: true });
+  }
+
   function lockViewportZoom() {
     // Prevent Safari iOS pinch gesture zoom
     ['gesturestart', 'gesturechange', 'gestureend'].forEach((evt) => {
@@ -3608,6 +3634,7 @@
     bindDragReorderEvents();
     bindAccountReorderEvents();
     bindPullToRefresh();
+    bindFabScrollHide();
     lockViewportZoom();
     registerSW();
 

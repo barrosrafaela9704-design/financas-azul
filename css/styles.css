@@ -311,7 +311,6 @@ button {
   color: #FFFFFF;
   padding: 6px 8px;
   border-radius: 10px;
-  text-transform: capitalize;
 }
 .month-label-btn:active { background: rgba(255, 255, 255, 0.15); }
 
@@ -332,7 +331,7 @@ button {
    ========================================================================== */
 .app-main {
   flex: 1;
-  padding: 16px 15px calc(var(--nav-height) + var(--safe-bottom) + 86px);
+  padding: 16px 15px calc(var(--nav-height) + var(--safe-bottom) + 96px);
   outline: none;
 }
 
@@ -1028,7 +1027,6 @@ button {
 .history-month-name {
   font-size: 0.92rem;
   font-weight: 800;
-  text-transform: capitalize;
 }
 .history-month-sub {
   font-size: 0.74rem;
@@ -1201,26 +1199,35 @@ button {
    ========================================================================== */
 .fab {
   position: fixed;
-  right: max(16px, calc(50% - 254px));
-  bottom: calc(var(--nav-height) + var(--safe-bottom) + 14px);
-  width: 52px;
-  height: 52px;
-  border-radius: 17px;
-  background: linear-gradient(135deg, var(--accent) 0%, var(--accent-2) 100%);
+  right: max(14px, calc(50% - 254px));
+  bottom: calc(var(--nav-height) + var(--safe-bottom) + 12px);
+  width: 48px;
+  height: 48px;
+  border-radius: 15px;
+  background: linear-gradient(145deg, var(--accent) 0%, var(--accent-2) 100%);
+  border: 1px solid rgba(242, 214, 128, 0.44);
   color: var(--accent-on);
-  display: grid;
-  place-items: center;
-  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.24);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.16);
   z-index: 25;
-  transition: transform 0.14s ease, background 0.3s ease;
+  transition: transform 0.22s ease, opacity 0.22s ease, background 0.3s ease;
 }
-.fab:active { transform: scale(0.93); }
+.fab svg { display: block; width: 20px; height: 20px; }
+.fab:active { transform: scale(0.92); }
+.fab.fab-scroll-hidden {
+  opacity: 0;
+  transform: translateY(16px) scale(0.86);
+  pointer-events: none;
+}
 
 /* Floating Luxury AI Button (JR Consultor) stacked above + FAB */
 .fab-ai {
   position: fixed;
-  right: max(18px, calc(50% - 252px));
-  bottom: calc(var(--nav-height) + var(--safe-bottom) + 76px);
+  right: max(14px, calc(50% - 254px));
+  bottom: calc(var(--nav-height) + var(--safe-bottom) + 70px);
   width: 48px;
   height: 48px;
   border-radius: 16px;
@@ -3160,7 +3167,7 @@ body.values-hidden .history-month-sub {
     width: calc(100% - 56px);
   }
   .app-main {
-    padding: 22px 28px calc(var(--nav-height) + var(--safe-bottom) + 96px);
+    padding: 22px 92px calc(var(--nav-height) + var(--safe-bottom) + 96px) 28px;
     width: 100%;
   }
   .tab-section {
@@ -3419,7 +3426,7 @@ body.values-hidden .history-month-sub {
     font-size: 1.02rem;
   }
   .app-main {
-    padding: 26px 36px 96px;
+    padding: 26px 100px 96px 36px;
   }
   .tab-section {
     max-width: 1480px;
@@ -3431,17 +3438,24 @@ body.values-hidden .history-month-sub {
   }
   .update-banner {
     max-width: 1480px;
-    width: calc(100% - 72px);
+    width: calc(100% - 136px);
   }
   .fab {
-    right: 32px;
+    right: 26px;
     bottom: 26px;
-    width: 56px;
-    height: 56px;
+    width: 50px;
+    height: 50px;
+    border-radius: 16px;
+  }
+  .fab svg { width: 21px; height: 21px; }
+  .fab.fab-scroll-hidden {
+    opacity: 1;
+    transform: none;
+    pointer-events: auto;
   }
   .fab-ai {
-    right: 36px;
-    bottom: 94px;
+    right: 27px;
+    bottom: 88px;
   }
 }
 

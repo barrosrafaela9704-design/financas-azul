@@ -890,7 +890,7 @@
             <div class="invoice-strip" data-acc-strip="${esc(acc.id)}">${pillsHtml}</div>
             <div class="invoice-detail-box">
               <div class="invoice-detail-top">
-                <span style="text-transform:capitalize">${acc.kind === 'loan' ? 'Parcelas' : 'Lançamentos'} de ${esc(FinApp.formatMonthLabel(selectedMonth))}</span>
+                <span>${acc.kind === 'loan' ? 'Parcelas' : 'Lançamentos'} de ${esc(FinApp.formatMonthLabel(selectedMonth))}</span>
                 <span style="display:flex;align-items:center;gap:8px">
                   <span class="text-red">${FinApp.formatBRL(selectedExpTotal)}</span>
                   ${selectedItems.length ? `<button type="button" class="bulk-toggle-link ${isSelMode ? 'active' : ''}" data-action="toggle-card-select" data-id="${esc(acc.id)}">${isSelMode ? 'Concluir' : 'Selecionar'}</button>` : ''}
@@ -1472,7 +1472,7 @@
       return `
         <button class="history-row" data-action="open-month" data-month="${esc(m.monthKey)}">
           <div>
-            <div class="history-month-name">${esc(FinApp.formatMonthLabel(m.monthKey))}</div>
+            <div class="history-month-name">${esc(FinApp.formatMonthLabel(m.monthKey, true))}</div>
             <div class="history-month-sub">
               ↗ ${FinApp.formatBRL(m.income)} · ↙ ${FinApp.formatBRL(m.expense)}
             </div>
