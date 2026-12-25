@@ -696,30 +696,34 @@
      Tab 3: Contas & Cartões (Roxo) — com Faturas / Parcelas Mês a Mês!
      ====================================================================== */
   function buildAccountMonths(transactions, accountId, baseMonth, pinnedMonth) {
-    const monthSet = new Set();
-    // Always keep the full 12 months of the viewed year (Jan–Dez) so early months NEVER vanish!
-    const baseYear = (baseMonth && /^\d{4}-\d{2}$/.test(baseMonth))
-      ? Number(baseMonth.slice(0, 4))
-      : new Date().getFullYear();
-    for (let m = 1; m <= 12; m++) {
-      monthSet.add(`${baseYear}-${String(m).padStart(2, '0')}`);
-    }
-    // Also guarantee at least 6 months ahead of the currently viewed month
-    for (let i = 0; i < 6; i++) {
-      monthSet.add(FinApp.shiftMonth(baseMonth, i));
-    }
-    // Keep the currently selected month pill pinned even after deleting its last item
-    if (pinnedMonth && /^\d{4}-\d{2}$/.test(pinnedMonth)) {
-      monthSet.add(pinnedMonth);
-    }
-    // Include any month (past or future) that already has expenses/installments for this card/loan
+    // Only start from the earliest month that actually has data for this card/loan
+    // (or the currently viewed/pinned month) — no useless empty Jan–Nov clutter!
+    let earliestMk = null;
+    let latestMk = null;
     for (const tx of transactions) {
-      if (tx.accountId === accountId && tx.type === 'expense' && tx.date && tx.date.length >= 7) {
+      if (tx.accountId === accountId && tx.date && /^\d{4}-\d{2}/.test(tx.date)) {
         const mk = tx.date.slice(0, 7);
-        if (/^\d{4}-\d{2}$/.test(mk)) monthSet.add(mk);
+        if (!earliestMk || mk < earliestMk) earliestMk = mk;
+        if (!latestMk || mk > latestMk) latestMk = mk;
       }
     }
-    return Array.from(monthSet).sort();
+
+    let startMk = baseMonth;
+    if (earliestMk && earliestMk < startMk) startMk = earliestMk;
+    if (pinnedMonth && /^\d{4}-\d{2}$/.test(pinnedMonth) && pinnedMonth < startMk) startMk = pinnedMonth;
+
+    let endMk = FinApp.shiftMonth(baseMonth, 5);
+    if (latestMk && latestMk > endMk) endMk = latestMk;
+    if (pinnedMonth && /^\d{4}-\d{2}$/.test(pinnedMonth) && pinnedMonth > endMk) endMk = pinnedMonth;
+
+    // Build continuous range (capped at 48 months as safety guard)
+    const months = [];
+    let cur = startMk;
+    for (let i = 0; i < 48 && cur <= endMk; i++) {
+      months.push(cur);
+      cur = FinApp.shiftMonth(cur, 1);
+    }
+    return months;
   }
 
   function renderContas(state) {
@@ -816,7 +820,10 @@
             </div>
             <div class="card-dates-row" style="color:#9A3412">
               <span>Total do empréstimo: <span class="money-mask">${FinApp.formatBRL(totalSum)}</span></span>
-              ${acc.dueDay ? `<span class="date-pill">Vence dia ${acc.dueDay}</span>` : ''}
+              <span style="display:flex;align-items:center;gap:8px">
+                ${acc.dueDay ? `<span class="date-pill">Vence dia ${acc.dueDay}</span>` : ''}
+                <button class="card-link" data-action="config-card" data-id="${esc(acc.id)}">Configurar</button>
+              </span>
             </div>
           </div>
         `;
@@ -877,7 +884,7 @@
               <span>${sectionLabel}</span>
               <span>Total a vencer: <strong>${FinApp.formatBRL(futureTotal)}</strong></span>
             </div>
-            <div class="invoice-strip">${pillsHtml}</div>
+            <div class="invoice-strip" data-acc-strip="${esc(acc.id)}">${pillsHtml}</div>
             <div class="invoice-detail-box">
               <div class="invoice-detail-top">
                 <span style="text-transform:capitalize">${acc.kind === 'loan' ? 'Parcelas' : 'Lançamentos'} de ${esc(FinApp.formatMonthLabel(selectedMonth))}</span>
@@ -996,6 +1003,7 @@
             </div>
             <div class="acc-header-btns">
               <button class="btn btn-secondary btn-sm" style="padding:6px 9px" data-action="view-account-tx" data-id="${esc(acc.id)}">Extrato</button>
+              ${!isCardOrLoan ? `<button type="button" class="btn-icon-soft" data-action="config-card" data-id="${esc(acc.id)}" title="Editar conta ou mudar tipo" aria-label="Editar conta">${FinApp.UI_ICONS.edit}</button>` : ''}
               <button type="button" class="btn-icon-soft" data-action="toggle-collapse-acc" data-id="${esc(acc.id)}" title="Recolher cartão" aria-label="Recolher cartão">
                 ${CHEV_UP}
               </button>
