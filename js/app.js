@@ -2268,6 +2268,28 @@
       } else if (action === 'sum-clear') {
         state.sumSelectedIds = [];
         render();
+      } else if (action === 'sum-mark-paid') {
+        const ids = (state.sumSelectedIds || []).slice();
+        if (!ids.length) return;
+        const targets = state.transactions.filter((t) => ids.includes(t.id) && !t.paid);
+        if (!targets.length) return;
+        for (const tx of targets) {
+          tx.paid = true;
+          tx.updatedAt = new Date().toISOString();
+          await FinApp.db.put('transactions', tx);
+        }
+        state.sumSelectedIds = [];
+        const hasRemainingUnpaid = state.transactions.some(
+          (t) => !t.paid && t.date && t.date.startsWith(state.currentMonth)
+        );
+        if (!hasRemainingUnpaid) state.sumSelectMode = false;
+        await reloadData();
+        render();
+        showToast(
+          targets.length === 1
+            ? '1 conta marcada como paga!'
+            : `${targets.length} contas marcadas como pagas!`
+        );
       } else if (action === 'sum-select-all' || action === 'sum-select-installments') {
         const f = state.filters;
         const q = (f.search || '').trim().toLowerCase();
@@ -2501,7 +2523,7 @@
     }
   }
 
-  const APP_VERSION = '49';
+  const APP_VERSION = '50';
   const SEEN_VERSION_KEY = 'jr_finance_seen_version';
   let splashStartedAt = 0;
   let splashTimer = null;

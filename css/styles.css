@@ -4538,6 +4538,9 @@ body.values-hidden .history-month-sub {
   flex-wrap: wrap;
 }
 .sum-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   font-size: 0.73rem;
   font-weight: 700;
   padding: 5px 10px;
@@ -4546,6 +4549,15 @@ body.values-hidden .history-month-sub {
   color: #F2D680;
   border: 1px solid rgba(242, 214, 128, 0.42);
   cursor: pointer;
+}
+.sum-chip.pay {
+  background: linear-gradient(135deg, #0D7A5B 0%, #0D5C46 100%);
+  color: #FFFFFF;
+  border-color: rgba(143, 211, 181, 0.65);
+  font-weight: 800;
+}
+.sum-chip.pay:active {
+  transform: scale(0.96);
 }
 .sum-chip.subtle {
   background: rgba(255, 255, 255, 0.1);

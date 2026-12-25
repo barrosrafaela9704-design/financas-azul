@@ -671,6 +671,7 @@
               <button type="button" class="sum-close-btn" data-action="toggle-sum-mode" aria-label="Fechar soma">×</button>
             </div>
             <div class="sum-floating-actions">
+              ${sumItems.length ? `<button type="button" class="sum-chip pay" data-action="sum-mark-paid">${CHECK_SVG}<span>${sumItems.length === 1 ? 'Marcar pago' : 'Marcar pagos'}</span></button>` : ''}
               ${hasUnpaidInstallments ? `<button type="button" class="sum-chip" data-action="sum-select-installments">Só parcelas</button>` : ''}
               <button type="button" class="sum-chip" data-action="sum-select-all">${sumItems.length === unpaidFiltered.length && unpaidFiltered.length > 0 ? 'Desmarcar' : 'Em aberto'}</button>
               ${sumItems.length ? `<button type="button" class="sum-chip subtle" data-action="sum-clear">Limpar</button>` : ''}
