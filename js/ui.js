@@ -67,6 +67,7 @@
     };
   }
 
+  const SUM_PLUS_SVG = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
   const CHECK_SVG = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m3.5 8.5 3 3 6-6.5"/></svg>';
   const GRIP_SVG = '<svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><circle cx="5.5" cy="3.5" r="1.2"/><circle cx="10.5" cy="3.5" r="1.2"/><circle cx="5.5" cy="8" r="1.2"/><circle cx="10.5" cy="8" r="1.2"/><circle cx="5.5" cy="12.5" r="1.2"/><circle cx="10.5" cy="12.5" r="1.2"/></svg>';
 
@@ -107,6 +108,31 @@
       : `<span class="tx-badge pending">${isIncome ? 'A receber' : 'Pendente'}</span>`;
 
     if (isSumMode) {
+      // Itens já pagos mantêm o check verde intacto! Apenas itens em aberto viram caixinha para somar.
+      if (isPaid) {
+        return `
+          <div class="tx-item sum-paid-row">
+            <span class="paid-check checked" aria-label="Pago">${CHECK_SVG}</span>
+            <span class="tx-icon" style="background:${isIncome ? '#EAF4F0' : '#EEF2F7'};color:${isIncome ? '#0D4F3E' : '#0B2A4A'}">
+              ${FinApp.renderCategoryIcon(cat, 18)}
+            </span>
+            <span class="tx-info">
+              <span class="tx-desc" style="display:block">${esc(tx.description || cat.name)}${instBadge}</span>
+              <span class="tx-meta">
+                <span>${esc(cat.name)}</span>
+                <span class="tx-badge pay">${esc(payLabel)}</span>
+                ${statusBadge}
+              </span>
+            </span>
+            <span class="tx-right">
+              <span class="tx-amount ${isIncome ? 'income' : 'expense'}" style="display:block">
+                ${isIncome ? '+' : '-'} ${FinApp.formatBRL(tx.amount)}
+              </span>
+              <span class="tx-date" style="display:block">${FinApp.formatDayMonth(tx.date)}</span>
+            </span>
+          </div>
+        `;
+      }
       return `
         <button
           type="button"
@@ -114,7 +140,7 @@
           data-action="toggle-sum-select"
           data-id="${esc(tx.id)}"
         >
-          <span class="card-sel-check ${isSumChecked ? 'checked' : ''}">${isSumChecked ? CHECK_SVG : ''}</span>
+          <span class="sum-check-circle ${isSumChecked ? 'checked' : ''}">${isSumChecked ? SUM_PLUS_SVG : ''}</span>
           <span class="tx-icon" style="background:${isIncome ? '#EAF4F0' : '#EEF2F7'};color:${isIncome ? '#0D4F3E' : '#0B2A4A'}">
             ${FinApp.renderCategoryIcon(cat, 18)}
           </span>
@@ -512,16 +538,23 @@
 
     const isSumMode = Boolean(state.sumSelectMode);
     const sumSet = new Set(state.sumSelectedIds || []);
-    const sumItems = isSumMode ? filtered.filter((t) => sumSet.has(t.id)) : [];
-    const hasInstallments = filtered.some((t) => t.installmentTotal > 1);
-    const sumExp = round2(sumItems.filter((t) => t.type === 'expense').reduce((s, t) => s + (Number(t.amount) || 0), 0));
-    const sumInc = round2(sumItems.filter((t) => t.type === 'income').reduce((s, t) => s + (Number(t.amount) || 0), 0));
-    const sumDisplay = sumInc > 0 && sumExp > 0
-      ? `${FinApp.formatBRL(round2(sumInc - sumExp), true)}`
-      : FinApp.formatBRL(sumExp > 0 ? sumExp : sumInc);
-    const sumSubLabel = sumInc > 0 && sumExp > 0
-      ? `+ ${FinApp.formatBRL(sumInc)} / − ${FinApp.formatBRL(sumExp)}`
-      : `${sumItems.length} ${sumItems.length === 1 ? 'selecionada' : 'selecionadas'}`;
+    const unpaidFiltered = filtered.filter((t) => !t.paid);
+    // Preserve click order so equation matches what the user tapped!
+    const sumOrder = state.sumSelectedIds || [];
+    const byId = new Map(unpaidFiltered.map((t) => [t.id, t]));
+    const sumItems = isSumMode ? sumOrder.map((id) => byId.get(id)).filter(Boolean) : [];
+    const hasUnpaidInstallments = unpaidFiltered.some((t) => t.installmentTotal > 1);
+    const sumTotal = round2(sumItems.reduce((s, t) => s + (Number(t.amount) || 0), 0));
+    const fmtNum = (v) => FinApp.formatBRL(v).replace(/^R\$\s*/i, '');
+    const equationParts = sumItems.map((it) => {
+      const cat = findCat(state, it.categoryId);
+      const rawName = (it.description || cat.name || 'Conta').trim();
+      const shortName = rawName.length > 14 ? `${rawName.slice(0, 13)}…` : rawName;
+      return `${esc(shortName)} <span class="eq-num">(${fmtNum(it.amount)})</span>`;
+    });
+    const equationHtml = sumItems.length
+      ? equationParts.join(' <span class="eq-op">+</span> ') + ' <span class="eq-op">=</span>'
+      : 'Toque nas contas em aberto para somar';
 
     const listHtml = filtered.length
       ? `<div class="tx-list">${filtered.map((t) => renderTxItem(state, t, { selectMode: isSumMode, selectedSet: sumSet })).join('')}</div>`
@@ -597,13 +630,30 @@
         </div>
 
         <div class="card">
-          <div class="card-header">
-            <h2 class="card-title">${filtered.length} ${filtered.length === 1 ? 'lançamento' : 'lançamentos'}</h2>
-            <div style="display:flex;gap:8px;align-items:center">
-              ${filtered.length ? `<button class="sum-toggle-btn ${isSumMode ? 'active' : ''}" data-action="toggle-sum-mode" title="Selecionar contas ou parcelas para somar">${isSumMode ? 'Concluir' : 'Somar'}</button>` : ''}
-              <button class="card-link" data-action="smart-group-tx" title="Reorganizar agrupando por categoria">Agrupar</button>
-              <button class="card-link" data-action="open-import">Importar</button>
-              <button class="card-link" data-action="new-tx">+ Adicionar</button>
+          <div class="extrato-card-head">
+            <div class="extrato-head-row">
+              <h2 class="card-title">${filtered.length} ${filtered.length === 1 ? 'lançamento' : 'lançamentos'}</h2>
+              <div class="extrato-head-links">
+                <button type="button" class="card-link" data-action="smart-group-tx" title="Reorganizar agrupando por categoria">Agrupar</button>
+                <span class="head-dot" aria-hidden="true">·</span>
+                <button type="button" class="card-link" data-action="open-import">Importar</button>
+              </div>
+            </div>
+            <div class="extrato-head-actions">
+              ${unpaidFiltered.length ? `
+                <button type="button" class="extrato-sum-btn ${isSumMode ? 'active' : ''}" data-action="toggle-sum-mode" title="Somar contas e parcelas em aberto">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 5v14M5 12h14"/>
+                  </svg>
+                  <span>${isSumMode ? 'Concluir soma' : 'Somar'}</span>
+                </button>
+              ` : '<span></span>'}
+              <button type="button" class="extrato-add-btn" data-action="new-tx">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 5v14M5 12h14"/>
+                </svg>
+                <span>Adicionar</span>
+              </button>
             </div>
           </div>
           ${listHtml}
@@ -611,16 +661,18 @@
         ${isSumMode ? `
           <div class="sum-floating-bar" role="status" aria-live="polite">
             <div class="sum-floating-top">
-              <div class="sum-floating-val">
-                <span class="sum-floating-kicker">Soma</span>
-                <strong>${sumDisplay}</strong>
-                <span class="sum-floating-count">${sumSubLabel}</span>
+              <div class="sum-floating-eq-wrap">
+                <div class="sum-equation">${equationHtml}</div>
+                <div class="sum-floating-result">
+                  <span class="sum-floating-kicker">${sumItems.length} ${sumItems.length === 1 ? 'conta' : 'contas'}</span>
+                  <strong>${FinApp.formatBRL(sumTotal)}</strong>
+                </div>
               </div>
               <button type="button" class="sum-close-btn" data-action="toggle-sum-mode" aria-label="Fechar soma">×</button>
             </div>
             <div class="sum-floating-actions">
-              ${hasInstallments ? `<button type="button" class="sum-chip" data-action="sum-select-installments">Só parcelas</button>` : ''}
-              <button type="button" class="sum-chip" data-action="sum-select-all">${sumItems.length === filtered.length && filtered.length > 0 ? 'Desmarcar' : 'Todas'}</button>
+              ${hasUnpaidInstallments ? `<button type="button" class="sum-chip" data-action="sum-select-installments">Só parcelas</button>` : ''}
+              <button type="button" class="sum-chip" data-action="sum-select-all">${sumItems.length === unpaidFiltered.length && unpaidFiltered.length > 0 ? 'Desmarcar' : 'Em aberto'}</button>
               ${sumItems.length ? `<button type="button" class="sum-chip subtle" data-action="sum-clear">Limpar</button>` : ''}
             </div>
           </div>
@@ -828,7 +880,7 @@
                 </div>
                 ${selectedInCard.length > 0 ? `
                   <div class="bulk-sum-strip">
-                    <span>Soma (${selectedInCard.length} ${selectedInCard.length === 1 ? 'selecionada' : 'selecionadas'})</span>
+                    <span class="bulk-sum-eq">${selectedInCard.map((it) => FinApp.formatBRL(it.amount).replace(/^R\$\s*/i, '')).join(' + ')} =</span>
                     <strong>${FinApp.formatBRL(Math.abs(selCardSum))}</strong>
                   </div>
                 ` : ''}

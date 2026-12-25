@@ -2272,13 +2272,14 @@
         const f = state.filters;
         const q = (f.search || '').trim().toLowerCase();
         const visible = state.transactions.filter((tx) => {
+          if (tx.paid) return false;
           if (!tx.date || !tx.date.startsWith(state.currentMonth)) return false;
           if (f.accountId !== 'all' && tx.accountId !== f.accountId) return false;
           if (f.categoryId !== 'all' && tx.categoryId !== f.categoryId) return false;
           if (f.paymentMethod && f.paymentMethod !== 'all' && (tx.paymentMethod || '') !== f.paymentMethod) return false;
           if (f.type === 'income' && tx.type !== 'income') return false;
-          if (f.type === 'expense' && !(tx.type === 'expense' && tx.paid)) return false;
-          if (f.type === 'open' && !(tx.type === 'expense' && !tx.paid)) return false;
+          if (f.type === 'expense') return false;
+          if (f.type === 'open' && tx.type !== 'expense') return false;
           if (q) {
             const cat = state.categories.find((c) => c.id === tx.categoryId) || { name: '' };
             const acc = state.accounts.find((a) => a.id === tx.accountId) || { name: '' };
@@ -2500,7 +2501,7 @@
     }
   }
 
-  const APP_VERSION = '48';
+  const APP_VERSION = '49';
   const SEEN_VERSION_KEY = 'jr_finance_seen_version';
   let splashStartedAt = 0;
   let splashTimer = null;
