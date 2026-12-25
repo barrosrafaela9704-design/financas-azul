@@ -150,9 +150,24 @@
   }
 
   function render(preserveSearchFocus) {
+    // Preserve horizontal scroll position of every card's month strip across re-renders!
+    const stripScrolls = {};
+    if (els.main) {
+      els.main.querySelectorAll('.invoice-strip[data-acc-strip]').forEach((el) => {
+        stripScrolls[el.dataset.accStrip] = el.scrollLeft;
+      });
+    }
     renderHeader();
     els.main.innerHTML = FinApp.ui.renderTab(state);
     bindTabInputs();
+    if (els.main) {
+      els.main.querySelectorAll('.invoice-strip[data-acc-strip]').forEach((el) => {
+        const saved = stripScrolls[el.dataset.accStrip];
+        if (typeof saved === 'number' && saved > 0) {
+          el.scrollLeft = saved;
+        }
+      });
+    }
     if (preserveSearchFocus) {
       const inp = document.getElementById('filter-search');
       if (inp) {
@@ -951,14 +966,28 @@
      Modal: Card Config (Limit, Closing Day, Due Day)
      ====================================================================== */
   function openCardConfigModal(acc) {
+    const curKind = acc.kind || 'credit';
     openModal(`Configurar ${acc.name}`, `
       <form class="form-stack" id="card-cfg-form">
         <div class="field">
+          <label for="cc-name">Nome</label>
+          <input id="cc-name" type="text" required value="${esc(acc.name || '')}" />
+        </div>
+        <div class="field">
+          <label for="cc-kind">Categoria / Tipo</label>
+          <select id="cc-kind">
+            <option value="credit" ${curKind === 'credit' ? 'selected' : ''}>Cartão de crédito</option>
+            <option value="loan" ${curKind === 'loan' ? 'selected' : ''}>Empréstimo / Financiamento</option>
+            <option value="checking" ${curKind === 'checking' ? 'selected' : ''}>Conta / Salário</option>
+            <option value="cash" ${curKind === 'cash' ? 'selected' : ''}>Dinheiro / Carteira</option>
+          </select>
+        </div>
+        <div class="field" id="cc-limit-field" ${curKind === 'credit' ? '' : 'hidden'}>
           <label for="cc-limit">Limite total do cartão (R$)</label>
           <input id="cc-limit" inputmode="decimal" placeholder="Ex: 3000,00" value="${acc.limit ? String(acc.limit).replace('.', ',') : ''}" />
         </div>
-        <div class="field-row">
-          <div class="field">
+        <div class="field-row" id="cc-dates-row" ${(curKind === 'credit' || curKind === 'loan') ? '' : 'hidden'}>
+          <div class="field" id="cc-close-field" ${curKind === 'credit' ? '' : 'hidden'}>
             <label for="cc-close">Dia de fechamento</label>
             <input id="cc-close" type="number" min="1" max="31" placeholder="Ex: 10" value="${acc.closingDay || ''}" />
           </div>
@@ -971,21 +1000,39 @@
       </form>
     `);
 
+    const kindSel = document.getElementById('cc-kind');
+    const limField = document.getElementById('cc-limit-field');
+    const datesRow = document.getElementById('cc-dates-row');
+    const closeField = document.getElementById('cc-close-field');
+    const syncKindFields = () => {
+      const k = kindSel.value;
+      limField.hidden = k !== 'credit';
+      datesRow.hidden = k !== 'credit' && k !== 'loan';
+      closeField.hidden = k !== 'credit';
+    };
+    kindSel.addEventListener('change', syncKindFields);
+
     document.getElementById('card-cfg-form').addEventListener('submit', async (e) => {
       e.preventDefault();
+      const nextName = (document.getElementById('cc-name').value || '').trim() || acc.name;
+      const nextKind = kindSel.value || curKind;
       const lim = FinApp.parseMoneyInput(document.getElementById('cc-limit').value);
       const closingDay = parseInt(document.getElementById('cc-close').value, 10) || null;
       const dueDay = parseInt(document.getElementById('cc-due').value, 10) || null;
+      const nextRole = (FinApp.ACCOUNT_ROLE_LABELS && FinApp.ACCOUNT_ROLE_LABELS[nextKind]) || acc.role || '';
       await FinApp.db.put('accounts', {
         ...acc,
-        limit: Number.isFinite(lim) && lim > 0 ? lim : 0,
-        closingDay: closingDay ? Math.max(1, Math.min(31, closingDay)) : null,
-        dueDay: dueDay ? Math.max(1, Math.min(31, dueDay)) : null
+        name: nextName,
+        kind: nextKind,
+        role: nextRole,
+        limit: nextKind === 'credit' && Number.isFinite(lim) && lim > 0 ? lim : 0,
+        closingDay: nextKind === 'credit' && closingDay ? Math.max(1, Math.min(31, closingDay)) : null,
+        dueDay: (nextKind === 'credit' || nextKind === 'loan') && dueDay ? Math.max(1, Math.min(31, dueDay)) : null
       });
       await reloadData();
       closeModal();
       render();
-      showToast('Cartão atualizado!');
+      showToast(nextKind !== curKind ? `${nextName} alterado para ${nextRole}!` : 'Conta atualizada!');
     });
   }
 
@@ -2566,7 +2613,7 @@
     }
   }
 
-  const APP_VERSION = '58';
+  const APP_VERSION = '59';
   const SEEN_VERSION_KEY = 'jr_finance_seen_version';
   let splashStartedAt = 0;
   let splashTimer = null;
