@@ -2701,6 +2701,8 @@
         render();
       } else if (action === 'toggle-sum-select') {
         const tid = target.dataset.id;
+        const tx = state.transactions.find((t) => t.id === tid);
+        if (!tx || tx.paid || tx.type !== 'expense') return;
         const cur = new Set(state.sumSelectedIds || []);
         if (cur.has(tid)) cur.delete(tid);
         else cur.add(tid);
@@ -2714,14 +2716,12 @@
         const q = (f.search || '').trim().toLowerCase();
         const visibleIds = new Set(
           state.transactions.filter((tx) => {
-            if (tx.paid) return false;
+            if (tx.paid || tx.type !== 'expense') return false;
             if (!tx.date || !tx.date.startsWith(state.currentMonth)) return false;
             if (f.accountId !== 'all' && tx.accountId !== f.accountId) return false;
             if (f.categoryId !== 'all' && tx.categoryId !== f.categoryId) return false;
             if (f.paymentMethod && f.paymentMethod !== 'all' && (tx.paymentMethod || '') !== f.paymentMethod) return false;
-            if (f.type === 'income' && tx.type !== 'income') return false;
-            if (f.type === 'expense') return false;
-            if (f.type === 'open' && tx.type !== 'expense') return false;
+            if (f.type === 'income' || f.type === 'expense') return false;
             if (q) {
               const cat = state.categories.find((c) => c.id === tx.categoryId) || { name: '' };
               const acc = state.accounts.find((a) => a.id === tx.accountId) || { name: '' };
@@ -2736,14 +2736,14 @@
         if (!ids.length) return;
         const nowIso = new Date().toISOString();
         const updated = state.transactions
-          .filter((t) => ids.includes(t.id) && !t.paid)
+          .filter((t) => ids.includes(t.id) && !t.paid && t.type === 'expense')
           .map((t) => ({ ...t, paid: true, updatedAt: nowIso }));
         if (!updated.length) return;
         await FinApp.db.putMany('transactions', updated);
         state.sumSelectedIds = [];
         await reloadData();
         const hasRemainingUnpaid = state.transactions.some(
-          (t) => !t.paid && t.date && t.date.startsWith(state.currentMonth)
+          (t) => t.type === 'expense' && !t.paid && t.date && t.date.startsWith(state.currentMonth)
         );
         if (!hasRemainingUnpaid) state.sumSelectMode = false;
         render();
@@ -2756,14 +2756,12 @@
         const f = state.filters;
         const q = (f.search || '').trim().toLowerCase();
         const visible = state.transactions.filter((tx) => {
-          if (tx.paid) return false;
+          if (tx.paid || tx.type !== 'expense') return false;
           if (!tx.date || !tx.date.startsWith(state.currentMonth)) return false;
           if (f.accountId !== 'all' && tx.accountId !== f.accountId) return false;
           if (f.categoryId !== 'all' && tx.categoryId !== f.categoryId) return false;
           if (f.paymentMethod && f.paymentMethod !== 'all' && (tx.paymentMethod || '') !== f.paymentMethod) return false;
-          if (f.type === 'income' && tx.type !== 'income') return false;
-          if (f.type === 'expense') return false;
-          if (f.type === 'open' && tx.type !== 'expense') return false;
+          if (f.type === 'income' || f.type === 'expense') return false;
           if (q) {
             const cat = state.categories.find((c) => c.id === tx.categoryId) || { name: '' };
             const acc = state.accounts.find((a) => a.id === tx.accountId) || { name: '' };
@@ -2776,7 +2774,7 @@
         if (action === 'sum-select-installments') {
           state.sumSelectedIds = visible.filter((t) => t.installmentTotal > 1).map((t) => t.id);
         } else if (action === 'sum-select-open') {
-          state.sumSelectedIds = visible.filter((t) => t.type === 'expense').map((t) => t.id);
+          state.sumSelectedIds = visible.map((t) => t.id);
         } else {
           const cur = new Set(state.sumSelectedIds || []);
           const allSelected = visible.length > 0 && visible.every((t) => cur.has(t.id));
@@ -3003,7 +3001,7 @@
     }
   }
 
-  const APP_VERSION = '69';
+  const APP_VERSION = '70';
   const SEEN_VERSION_KEY = 'jr_finance_seen_version';
   let splashStartedAt = 0;
   let splashTimer = null;

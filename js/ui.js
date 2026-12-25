@@ -126,11 +126,11 @@
       : `<span class="tx-badge pending">${isIncome ? 'A receber' : 'Pendente'}</span>`;
 
     if (isSumMode) {
-      // Itens já pagos mantêm o check verde intacto! Apenas itens em aberto viram caixinha para somar.
-      if (isPaid) {
+      // Apenas saídas em aberto viram caixinha para somar; itens já pagos e entradas permanecem fora da soma.
+      if (isPaid || isIncome) {
         return `
           <div class="tx-item sum-paid-row">
-            <span class="paid-check checked" aria-label="Pago">${CHECK_SVG}</span>
+            <span class="paid-check ${isPaid ? 'checked' : ''}" aria-label="${isPaid ? (isIncome ? 'Recebido' : 'Pago') : 'A receber'}">${isPaid ? CHECK_SVG : ''}</span>
             <span class="tx-icon" style="background:${isIncome ? '#EAF4F0' : '#EEF2F7'};color:${isIncome ? '#0D4F3E' : '#0B2A4A'}">
               ${FinApp.renderCategoryIcon(cat, 18)}
             </span>
