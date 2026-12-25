@@ -4,7 +4,10 @@
 
   function calcMonthTotals(transactions, monthKey) {
     let income = 0;
+    let receivedIncome = 0;
+    let pendingIncome = 0;
     let salary = 0;
+    let pendingSalary = 0;
     let extras = 0;
     let expense = 0;
     let paidExpense = 0;
@@ -18,8 +21,14 @@
         : (FinApp.parseMoneyInput ? (FinApp.parseMoneyInput(tx.amount) || 0) : (Number(tx.amount) || 0));
       if (tx.type === 'income') {
         income += val;
-        if (tx.categoryId === 'cat-salario') salary += val;
-        else extras += val;
+        if (tx.paid) receivedIncome += val;
+        else pendingIncome += val;
+        if (tx.categoryId === 'cat-salario') {
+          salary += val;
+          if (!tx.paid) pendingSalary += val;
+        } else {
+          extras += val;
+        }
       } else {
         expense += val;
         if (tx.paid) paidExpense += val;
@@ -28,16 +37,22 @@
     }
     const r = (n) => Math.round(n * 100) / 100;
     income = r(income);
+    receivedIncome = r(receivedIncome);
+    pendingIncome = r(pendingIncome);
     salary = r(salary);
+    pendingSalary = r(pendingSalary);
     extras = r(extras);
     expense = r(expense);
     paidExpense = r(paidExpense);
     pendingExpense = r(pendingExpense);
-    const availableBalance = r(income - paidExpense);
+    const availableBalance = r(receivedIncome - paidExpense);
     const projectedBalance = r(income - expense);
     return {
       income,
+      receivedIncome,
+      pendingIncome,
       salary,
+      pendingSalary,
       extras,
       expense,
       paidExpense,
@@ -425,6 +440,7 @@
             </div>
           </div>
           <div class="hero-subline">
+            ${totals.pendingIncome > 0 ? `<span>A receber: <strong>${FinApp.formatBRL(totals.pendingIncome)}</strong></span>` : ''}
             <span>Em aberto: <strong>${FinApp.formatBRL(totals.pendingExpense)}</strong></span>
             <span>Previsão: <strong>${FinApp.formatBRL(totals.projectedBalance)}</strong></span>
           </div>
@@ -437,7 +453,7 @@
               <span class="split-income-dot" style="background:#059669"></span>
             </div>
             <div class="split-income-val">${FinApp.formatBRL(totals.salary)}</div>
-            <div class="split-income-sub">Recebido · toque p/ lançar</div>
+            <div class="split-income-sub">${totals.pendingSalary > 0 ? `A receber: <span class="money-mask">${FinApp.formatBRL(totals.pendingSalary)}</span>` : 'Recebido · toque p/ lançar'}</div>
           </button>
 
           <button type="button" class="split-income-card" data-action="new-tx-cat" data-type="income" data-cat="cat-extra">
