@@ -697,7 +697,14 @@
      ====================================================================== */
   function buildAccountMonths(transactions, accountId, baseMonth, pinnedMonth) {
     const monthSet = new Set();
-    // Always show 6 months starting from selected month (ex: dez, jan, fev, mar, abr, mai)
+    // Always keep the full 12 months of the viewed year (Jan–Dez) so early months NEVER vanish!
+    const baseYear = (baseMonth && /^\d{4}-\d{2}$/.test(baseMonth))
+      ? Number(baseMonth.slice(0, 4))
+      : new Date().getFullYear();
+    for (let m = 1; m <= 12; m++) {
+      monthSet.add(`${baseYear}-${String(m).padStart(2, '0')}`);
+    }
+    // Also guarantee at least 6 months ahead of the currently viewed month
     for (let i = 0; i < 6; i++) {
       monthSet.add(FinApp.shiftMonth(baseMonth, i));
     }
@@ -705,11 +712,11 @@
     if (pinnedMonth && /^\d{4}-\d{2}$/.test(pinnedMonth)) {
       monthSet.add(pinnedMonth);
     }
-    // Include any further future months that already have installments for this card/loan
+    // Include any month (past or future) that already has expenses/installments for this card/loan
     for (const tx of transactions) {
       if (tx.accountId === accountId && tx.type === 'expense' && tx.date && tx.date.length >= 7) {
         const mk = tx.date.slice(0, 7);
-        if (mk >= baseMonth) monthSet.add(mk);
+        if (/^\d{4}-\d{2}$/.test(mk)) monthSet.add(mk);
       }
     }
     return Array.from(monthSet).sort();
@@ -733,8 +740,9 @@
           ? (exp > 0 ? `Fatura: <span class="money-mask">${FinApp.formatBRL(exp)}</span>` : 'Sem gasto no mês')
           : `${txs.length} lanç. · <span class="money-mask">${FinApp.formatBRL(bal, true)}</span>`;
         return `
-          <div class="account-card collapsed">
+          <div class="account-card collapsed" data-acc-id="${esc(acc.id)}">
             <div class="account-top">
+              <span class="acc-drag-handle" data-acc-drag-id="${esc(acc.id)}" title="Arraste para reordenar" aria-label="Reordenar">${GRIP_SVG}</span>
               ${FinApp.renderAccountAvatar(acc)}
               <div class="account-name-wrap">
                 <h3 class="account-name" style="font-size:0.9rem">${esc(acc.name)}</h3>
@@ -756,6 +764,7 @@
       const isCardOrLoan = acc.kind === 'credit' || acc.kind === 'loan';
       let limitOrLoanHtml = '';
       let invoiceSectionHtml = '';
+      let activeCardMonth = state.currentMonth;
 
       if (acc.kind === 'credit') {
         const cardLimit = Number(acc.limit) || 0;
@@ -819,6 +828,7 @@
         const selectedMonth = (pinnedMk && months.includes(pinnedMk))
           ? pinnedMk
           : state.currentMonth;
+        activeCardMonth = selectedMonth;
 
         const pillsHtml = months.map((mk) => {
           const mItems = state.transactions.filter(
@@ -874,6 +884,7 @@
                 <span style="display:flex;align-items:center;gap:8px">
                   <span class="text-red">${FinApp.formatBRL(selectedExpTotal)}</span>
                   ${selectedItems.length ? `<button type="button" class="bulk-toggle-link ${isSelMode ? 'active' : ''}" data-action="toggle-card-select" data-id="${esc(acc.id)}">${isSelMode ? 'Concluir' : 'Selecionar'}</button>` : ''}
+                  ${selectedItems.length && !isSelMode ? `<button type="button" class="clear-acc-link" data-action="clear-account-month" data-id="${esc(acc.id)}" data-month="${esc(selectedMonth)}" title="Limpar todos os lançamentos deste mês">Limpar</button>` : ''}
                 </span>
               </div>
               ${isSelMode && selectedItems.length ? `
@@ -952,6 +963,7 @@
               <div class="invoice-detail-box">
                 <div class="invoice-detail-top">
                   <span>Lançamentos do mês (${accMonthItems.length})</span>
+                  <button type="button" class="clear-acc-link" data-action="clear-account-month" data-id="${esc(acc.id)}" data-month="${esc(state.currentMonth)}" title="Limpar todos os lançamentos desta conta no mês">Limpar</button>
                 </div>
                 ${accMonthItems.slice(0, 6).map((it) => {
                   const isInc = it.type === 'income';
@@ -974,8 +986,9 @@
       }
 
       return `
-        <div class="account-card">
+        <div class="account-card" data-acc-id="${esc(acc.id)}">
           <div class="account-top">
+            <span class="acc-drag-handle" data-acc-drag-id="${esc(acc.id)}" title="Arraste para reordenar" aria-label="Reordenar">${GRIP_SVG}</span>
             ${FinApp.renderAccountAvatar(acc)}
             <div class="account-name-wrap">
               <h3 class="account-name">${esc(acc.name)}</h3>
@@ -1010,7 +1023,7 @@
           ${limitOrLoanHtml}
           ${invoiceSectionHtml}
           <div class="account-footer-actions">
-            <button class="btn btn-secondary btn-sm btn-block" data-action="new-tx-account" data-id="${esc(acc.id)}" data-type="${acc.kind === 'checking' ? 'income' : 'expense'}" data-payment="${acc.kind === 'credit' ? 'credit' : acc.kind === 'cash' ? 'cash' : acc.kind === 'loan' ? 'boleto' : 'pix'}">
+            <button class="btn btn-secondary btn-sm btn-block" data-action="new-tx-account" data-id="${esc(acc.id)}" data-month="${esc(activeCardMonth)}" data-type="${acc.kind === 'checking' ? 'income' : 'expense'}" data-payment="${acc.kind === 'credit' ? 'credit' : acc.kind === 'cash' ? 'cash' : acc.kind === 'loan' ? 'boleto' : 'pix'}">
               ＋ ${acc.kind === 'credit' ? 'Nova compra / parcela' : acc.kind === 'loan' ? 'Nova parcela de empréstimo' : 'Novo lançamento'}
             </button>
           </div>
@@ -1032,10 +1045,14 @@
         </div>
 
         <h3 class="section-subhead">Cartões de crédito (${creditCards.length})</h3>
-        ${creditCards.map(renderAccountCard).join('')}
+        <div class="acc-reorder-list" data-acc-group="credit">
+          ${creditCards.map(renderAccountCard).join('')}
+        </div>
 
         <h3 class="section-subhead">Contas, empréstimo e carteira (${otherAccounts.length})</h3>
-        ${otherAccounts.map(renderAccountCard).join('')}
+        <div class="acc-reorder-list" data-acc-group="other">
+          ${otherAccounts.map(renderAccountCard).join('')}
+        </div>
 
         <button class="btn btn-primary btn-block" data-action="new-account">＋ Adicionar nova conta / cartão</button>
       </div>

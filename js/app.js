@@ -87,7 +87,11 @@
     ]);
     state.transactions = transactions;
     state.categories = categories.sort((a, b) => (a.name || '').localeCompare(b.name || '', 'pt-BR'));
-    state.accounts = accounts;
+    state.accounts = accounts.slice().sort((a, b) => {
+      const oa = typeof a.sortOrder === 'number' ? a.sortOrder : 9999;
+      const ob = typeof b.sortOrder === 'number' ? b.sortOrder : 9999;
+      return oa - ob;
+    });
     state.recurring = recurring.sort((a, b) => (a.dayOfMonth || 1) - (b.dayOfMonth || 1));
     state.reserveConfig = reserveConfig || { targetAmount: 0, autoMonths: 6, initialBalance: 0 };
     state.budgets = budgets || {};
@@ -310,7 +314,7 @@
   /* ======================================================================
      Modal: Transaction (Create / Edit + Payment Method + Installments!)
      ====================================================================== */
-  function openTxModal(existing, presetType, presetAccountId, presetPayment, presetCategoryId) {
+  function openTxModal(existing, presetType, presetAccountId, presetPayment, presetCategoryId, presetMonth) {
     const isEdit = Boolean(existing);
     let currentType = isEdit ? existing.type : (presetType || 'expense');
     let currentPayment = isEdit
@@ -318,11 +322,12 @@
       : (presetPayment || (currentType === 'income' ? 'transfer' : 'pix'));
     const initialCategoryId = isEdit ? existing.categoryId : (presetCategoryId || null);
     const initialAccountId = isEdit ? existing.accountId : (presetAccountId || (state.accounts[0] && state.accounts[0].id));
+    const targetMonth = (presetMonth && /^\d{4}-\d{2}$/.test(presetMonth)) ? presetMonth : state.currentMonth;
     const defaultDate = isEdit
       ? existing.date
-      : (state.currentMonth === FinApp.currentMonthKey()
+      : (targetMonth === FinApp.currentMonthKey()
           ? FinApp.todayISO()
-          : `${state.currentMonth}-01`);
+          : `${targetMonth}-01`);
     const isInstallmentItem = isEdit && existing.installmentTotal > 1;
     const groupSiblings = isInstallmentItem
       ? state.transactions.filter((t) => t.installmentGroupId && t.installmentGroupId === existing.installmentGroupId)
@@ -330,7 +335,10 @@
 
     function buildCategoryOptions(type, selectedId) {
       const list = state.categories.filter((c) => c.type === type);
-      return list.map((c) => `<option value="${esc(c.id)}" ${c.id === selectedId ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
+      const placeholder = !selectedId
+        ? '<option value="" disabled selected>Selecione uma categoria...</option>'
+        : '';
+      return placeholder + list.map((c) => `<option value="${esc(c.id)}" ${c.id === selectedId ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
     }
 
     function buildAccountOptions(payMethod, selectedId) {
@@ -2025,7 +2033,24 @@
       } else if (action === 'new-tx-cat') {
         openTxModal(null, target.dataset.type || 'income', null, null, target.dataset.cat || null);
       } else if (action === 'new-tx-account') {
-        openTxModal(null, target.dataset.type || 'expense', target.dataset.id, target.dataset.payment || null);
+        openTxModal(null, target.dataset.type || 'expense', target.dataset.id, target.dataset.payment || null, null, target.dataset.month || null);
+      } else if (action === 'clear-account-month') {
+        const accId = target.dataset.id;
+        const mk = target.dataset.month || state.currentMonth;
+        const acc = state.accounts.find((a) => a.id === accId);
+        const items = state.transactions.filter((t) => t.accountId === accId && t.date && t.date.startsWith(mk));
+        if (!items.length) return;
+        const accName = acc ? acc.name : 'esta conta';
+        const mLabel = FinApp.formatMonthLabel(mk);
+        if (!confirm(`Limpar todos os ${items.length} lançamentos de ${accName} em ${mLabel}?`)) return;
+        for (const it of items) {
+          await FinApp.db.remove('transactions', it.id);
+        }
+        state.selectedCardMonths = state.selectedCardMonths || {};
+        state.selectedCardMonths[accId] = mk;
+        await reloadData();
+        render();
+        showToast(`${items.length} ${items.length === 1 ? 'lançamento removido' : 'lançamentos removidos'} de ${accName}.`);
       } else if (action === 'toggle-paid') {
         const tx = state.transactions.find((t) => t.id === target.dataset.id);
         if (tx) {
@@ -2525,7 +2550,7 @@
     }
   }
 
-  const APP_VERSION = '52';
+  const APP_VERSION = '54';
   const SEEN_VERSION_KEY = 'jr_finance_seen_version';
   let splashStartedAt = 0;
   let splashTimer = null;
@@ -2730,6 +2755,155 @@
           await FinApp.db.putMany('transactions', updates);
           await reloadData();
           showToast('Ordem salva!');
+        }
+      }
+    }
+
+    els.main.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 1 && onStart(e.touches[0].clientX, e.touches[0].clientY, e.target)) {
+        e.stopPropagation();
+      }
+    }, { passive: true });
+    els.main.addEventListener('touchmove', (e) => {
+      if (e.touches.length === 1) onMove(e.touches[0].clientX, e.touches[0].clientY, e);
+    }, { passive: false });
+    els.main.addEventListener('touchend', onEnd);
+    els.main.addEventListener('touchcancel', onEnd);
+
+    els.main.addEventListener('mousedown', (e) => {
+      if (e.button === 0 && onStart(e.clientX, e.clientY, e.target)) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    });
+    window.addEventListener('mousemove', (e) => {
+      if (pressTimer || dragging) onMove(e.clientX, e.clientY, e);
+    });
+    window.addEventListener('mouseup', onEnd);
+
+    els.main.addEventListener('click', (e) => {
+      if (suppressClick) {
+        e.stopPropagation();
+        e.preventDefault();
+        suppressClick = false;
+      }
+    }, true);
+  }
+
+  function bindAccountReorderEvents() {
+    if (!els.main) return;
+    let dragCard = null;
+    let dragList = null;
+    let startX = 0;
+    let startY = 0;
+    let dragging = false;
+    let suppressClick = false;
+    let pressTimer = null;
+    let activeOrderIds = [];
+
+    function cancelPress() {
+      if (pressTimer) {
+        clearTimeout(pressTimer);
+        pressTimer = null;
+      }
+    }
+
+    function beginDrag(card, clientY) {
+      const list = card && card.closest('.acc-reorder-list');
+      if (!card || !list) return false;
+      dragCard = card;
+      dragList = list;
+      startY = clientY;
+      dragging = true;
+      isReordering = true;
+      activeOrderIds = Array.from(list.querySelectorAll('.account-card')).map((el) => el.dataset.accId);
+      card.classList.add('reordering');
+      if (navigator.vibrate) {
+        try { navigator.vibrate(18); } catch (_) {}
+      }
+      return true;
+    }
+
+    function onStart(clientX, clientY, target) {
+      // Immediate drag when grabbing the ⋮⋮ handle
+      if (target.closest('.acc-drag-handle')) {
+        const card = target.closest('.account-card');
+        return beginDrag(card, clientY);
+      }
+      // Long-press (~280ms) anywhere on the card header (ignoring action buttons!)
+      if (target.closest('button') || target.closest('input') || target.closest('select')) return false;
+      const top = target.closest('.account-top');
+      if (!top) return false;
+      const card = top.closest('.account-card');
+      if (!card) return false;
+      startX = clientX;
+      startY = clientY;
+      cancelPress();
+      pressTimer = setTimeout(() => {
+        pressTimer = null;
+        beginDrag(card, startY);
+      }, 280);
+      return false;
+    }
+
+    function onMove(clientX, clientY, e) {
+      if (pressTimer && (Math.abs(clientY - startY) > 8 || Math.abs(clientX - startX) > 8)) {
+        cancelPress();
+        return;
+      }
+      if (!dragging || !dragCard || !dragList) return;
+      if (e && e.cancelable) e.preventDefault();
+      const dy = clientY - startY;
+      dragCard.style.transform = `translateY(${dy}px)`;
+      dragCard.style.zIndex = '12';
+      const siblings = Array.from(dragList.querySelectorAll('.account-card')).filter((el) => el !== dragCard);
+      for (const sib of siblings) {
+        const r = sib.getBoundingClientRect();
+        const mid = r.top + r.height / 2;
+        if (clientY < mid && (dragCard.compareDocumentPosition(sib) & Node.DOCUMENT_POSITION_PRECEDING)) {
+          dragList.insertBefore(dragCard, sib);
+          startY = clientY;
+          dragCard.style.transform = '';
+          break;
+        } else if (clientY > mid && (dragCard.compareDocumentPosition(sib) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+          dragList.insertBefore(dragCard, sib.nextSibling);
+          startY = clientY;
+          dragCard.style.transform = '';
+          break;
+        }
+      }
+    }
+
+    async function onEnd() {
+      cancelPress();
+      isReordering = false;
+      if (!dragging || !dragCard || !dragList) return;
+      dragging = false;
+      suppressClick = true;
+      setTimeout(() => { suppressClick = false; }, 160);
+      dragCard.classList.remove('reordering');
+      dragCard.style.transform = '';
+      dragCard.style.zIndex = '';
+      const newIds = Array.from(dragList.querySelectorAll('.account-card')).map((el) => el.dataset.accId);
+      const changed = newIds.some((id, idx) => id !== activeOrderIds[idx]);
+      dragCard = null;
+      dragList = null;
+
+      if (changed) {
+        const groupOffset = activeOrderIds.length && state.accounts.find((a) => a.id === activeOrderIds[0])?.kind === 'credit' ? 0 : 1000;
+        const updates = [];
+        newIds.forEach((id, idx) => {
+          const acc = state.accounts.find((a) => a.id === id);
+          if (acc) {
+            const nextOrder = groupOffset + idx;
+            if (acc.sortOrder !== nextOrder) updates.push({ ...acc, sortOrder: nextOrder });
+          }
+        });
+        if (updates.length) {
+          await FinApp.db.putMany('accounts', updates);
+          await reloadData();
+          render();
+          showToast('Ordem dos cartões salva!');
         }
       }
     }
@@ -3291,6 +3465,7 @@
     bindGlobalEvents();
     bindSwipeEvents();
     bindDragReorderEvents();
+    bindAccountReorderEvents();
     bindPullToRefresh();
     lockViewportZoom();
     registerSW();
