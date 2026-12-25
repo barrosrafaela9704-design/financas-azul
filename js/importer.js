@@ -20,7 +20,25 @@
     return dt.getFullYear() === yy && dt.getMonth() === mm - 1 && dt.getDate() === dd;
   }
 
-  function parseDateAny(raw) {
+  function inferYearForMonthDay(mm, dd, refYear) {
+    const mNum = Number(mm);
+    const dNum = Number(dd);
+    if (refYear && isValidYMD(refYear, mNum, dNum)) return refYear;
+    const now = new Date();
+    let y = now.getFullYear();
+    if (!isValidYMD(y, mNum, dNum)) {
+      if (isValidYMD(y - 1, mNum, dNum)) return y - 1;
+      return y;
+    }
+    const candidate = new Date(y, mNum - 1, dNum);
+    const limitFuture = new Date(now.getFullYear(), now.getMonth() + 1, now.getDate());
+    if (candidate > limitFuture && isValidYMD(y - 1, mNum, dNum)) {
+      y -= 1;
+    }
+    return y;
+  }
+
+  function parseDateAny(raw, refYear) {
     const s = String(raw || '').trim();
     if (!s) return null;
     // OFX YYYYMMDD...
@@ -36,17 +54,17 @@
       if (y.length === 2) y = (Number(y) > 50 ? '19' : '20') + y;
       if (isValidYMD(y, m[2], m[1])) return `${y}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
     }
-    // DD/MM (assume current year)
+    // DD/MM (infer reference year cleanly so Dec invoice in Jan doesn't jump +11 months!)
     m = s.match(/^(\d{1,2})[\/\-](\d{1,2})$/);
     if (m) {
-      const y = new Date().getFullYear();
+      const y = inferYearForMonthDay(m[2], m[1], refYear);
       if (isValidYMD(y, m[2], m[1])) return `${y}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
     }
     // Portuguese month abbr e.g. "12 DEZ" (Nubank PDF)
     const months = { jan: '01', fev: '02', mar: '03', abr: '04', mai: '05', jun: '06', jul: '07', ago: '08', set: '09', out: '10', nov: '11', dez: '12' };
     m = normalizeText(s).match(/^(\d{1,2})\s+(jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)/);
     if (m) {
-      const y = new Date().getFullYear();
+      const y = inferYearForMonthDay(months[m[2]], m[1], refYear);
       if (isValidYMD(y, months[m[2]], m[1])) return `${y}-${months[m[2]]}-${m[1].padStart(2, '0')}`;
     }
     return null;
@@ -60,22 +78,26 @@
       negative = true;
       s = s.replace(/[()]/g, '');
     }
-    if (/\bD\b$/i.test(s) || s.startsWith('-')) negative = true;
-    if (s.startsWith('+')) negative = false;
-    s = s.replace(/R\$/gi, '').replace(/[DCdc]$/g, '').replace(/[+\-\s]/g, '');
-    if (!s) return NaN;
+    // Strip currency prefix & whitespace BEFORE checking leading/trailing sign or D/C debit suffix
+    let clean = s.replace(/R\$/gi, '').replace(/\s+/g, '');
+    if (/^-/.test(clean) || /-$/.test(clean) || /D$/i.test(clean)) negative = true;
+    else if (/^\+/.test(clean) || /C$/i.test(clean)) negative = false;
+    clean = clean.replace(/[DCdc]$/g, '').replace(/[+\-]/g, '');
+    if (!clean) return NaN;
 
-    if (s.includes(',') && s.includes('.')) {
-      if (s.lastIndexOf(',') > s.lastIndexOf('.')) {
-        s = s.replace(/\./g, '').replace(',', '.');
+    if (clean.includes(',') && clean.includes('.')) {
+      if (clean.lastIndexOf(',') > clean.lastIndexOf('.')) {
+        clean = clean.replace(/\./g, '').replace(',', '.');
       } else {
-        s = s.replace(/,/g, '');
+        clean = clean.replace(/,/g, '');
       }
-    } else if (s.includes(',')) {
-      s = s.replace(',', '.');
+    } else if (clean.includes(',')) {
+      clean = clean.replace(',', '.');
+    } else if (/^\d{1,3}(\.\d{3})+$/.test(clean)) {
+      clean = clean.replace(/\./g, '');
     }
 
-    const num = Number(s);
+    const num = Number(clean);
     if (!Number.isFinite(num)) return NaN;
     return Math.round((negative ? -Math.abs(num) : num) * 100) / 100;
   }
@@ -318,6 +340,16 @@
       }
     }
 
+    // Detect optional reference year from PDF header lines (e.g., "Fatura 12/2025" or "2025")
+    let refYear = null;
+    for (const hLine of allLines.slice(0, 25)) {
+      const ym = hLine.match(/\b(20[2-3]\d)\b/);
+      if (ym) {
+        refYear = Number(ym[1]);
+        break;
+      }
+    }
+
     const items = [];
     const moneyRe = /((?:-\s*)?(?:R\$\s*)?(?:-\s*)?\d{1,3}(?:\.\d{3})*,\d{2}\s*[DC]?|(?:-\s*)?(?:R\$\s*)?(?:-\s*)?\d+,\d{2}\s*[DC]?)/gi;
     const dateStartRe = /^(\d{1,2}[\/\-]\d{1,2}(?:[\/\-]\d{2,4})?|\d{1,2}\s+(?:JAN|FEV|MAR|ABR|MAI|JUN|JUL|AGO|SET|OUT|NOV|DEZ))/i;
@@ -325,18 +357,23 @@
     for (const line of allLines) {
       const dm = line.match(dateStartRe);
       if (!dm) continue;
-      const date = parseDateAny(dm[1]);
+      const date = parseDateAny(dm[1], refYear);
       if (!date) continue;
 
       const moneys = line.match(moneyRe);
       if (!moneys || !moneys.length) continue;
 
-      const rawVal = moneys[moneys.length - 1];
+      // Bank checking PDFs often have [Transaction Amount] [Running Balance] on the same line:
+      // pick the penultimate money token instead of the running balance!
+      const rawVal = (!isCreditInvoice && moneys.length >= 2)
+        ? moneys[moneys.length - 2]
+        : moneys[moneys.length - 1];
       const val = parseSignedAmount(rawVal);
       if (!Number.isFinite(val) || val === 0) continue;
 
+      const valPos = line.indexOf(rawVal, dm[0].length);
       let desc = line
-        .slice(dm[0].length, line.lastIndexOf(rawVal))
+        .slice(dm[0].length, valPos >= 0 ? valPos : line.lastIndexOf(rawVal))
         .replace(/R\$/gi, '')
         .replace(/\s+/g, ' ')
         .trim();

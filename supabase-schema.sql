@@ -59,3 +59,11 @@ create trigger trg_user_records_updated_at
   before update on public.user_records
   for each row
   execute function public.touch_user_records_updated_at();
+
+-- Índices secundários para consultas rápidas nas Edge Functions (push / avisos diários)
+create index if not exists idx_user_records_store_id
+  on public.user_records (store, id);
+
+create index if not exists idx_user_records_tx_date
+  on public.user_records ((data->>'date'))
+  where store = 'transactions';

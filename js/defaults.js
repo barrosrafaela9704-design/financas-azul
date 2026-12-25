@@ -421,7 +421,8 @@
   };
 
   FinApp.formatBRL = function (value, showSign) {
-    const num = Number(value) || 0;
+    const raw = FinApp.toAmount ? FinApp.toAmount(value) : (Number(value) || 0);
+    const num = Math.abs(raw) < 0.005 ? 0 : raw;
     const abs = Math.abs(num);
     const formatted = abs.toLocaleString('pt-BR', {
       style: 'currency',
@@ -436,17 +437,30 @@
   };
 
   FinApp.parseMoneyInput = function (raw) {
-    if (typeof raw === 'number') return raw;
+    if (typeof raw === 'number') {
+      return Number.isFinite(raw) ? Math.round(raw * 100) / 100 : NaN;
+    }
     const str = String(raw || '').trim().replace(/R\$/gi, '').replace(/\s/g, '');
     if (!str) return NaN;
     let normalized = str;
     if (str.includes(',') && str.includes('.')) {
-      normalized = str.replace(/\./g, '').replace(',', '.');
+      if (str.lastIndexOf(',') > str.lastIndexOf('.')) {
+        normalized = str.replace(/\./g, '').replace(',', '.');
+      } else {
+        normalized = str.replace(/,/g, '');
+      }
     } else if (str.includes(',')) {
       normalized = str.replace(',', '.');
+    } else if (/^-?\d{1,3}(\.\d{3})+$/.test(str)) {
+      normalized = str.replace(/\./g, '');
     }
     const val = Number(normalized);
     return Number.isFinite(val) ? Math.round(val * 100) / 100 : NaN;
+  };
+
+  FinApp.toAmount = function (raw) {
+    const v = FinApp.parseMoneyInput(raw);
+    return Number.isFinite(v) ? v : 0;
   };
 
   FinApp.escapeHtml = function (str) {

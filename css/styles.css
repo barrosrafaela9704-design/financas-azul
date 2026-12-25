@@ -331,7 +331,7 @@ button {
    ========================================================================== */
 .app-main {
   flex: 1;
-  padding: 16px 15px calc(var(--nav-height) + var(--safe-bottom) + 96px);
+  padding: 16px 15px calc(var(--nav-height) + var(--safe-bottom) + 132px);
   outline: none;
 }
 
@@ -3225,6 +3225,13 @@ body.values-hidden .history-month-sub {
   body[data-tab="contas"] .tab-section > .btn-block {
     grid-column: 1 / -1;
   }
+  body[data-tab="contas"] .acc-reorder-list {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+    align-items: start;
+  }
 
   body[data-tab="metas"] .tab-section {
     display: grid;
@@ -4354,7 +4361,7 @@ body.values-hidden .history-month-sub {
   background: rgba(201, 151, 0, 0.1);
   border: 1px solid rgba(201, 151, 0, 0.34);
   font-size: 0.8rem;
-  color: var(--ink);
+  color: var(--text);
   font-weight: 600;
 }
 .notif-list {
@@ -4404,12 +4411,12 @@ body.values-hidden .history-month-sub {
 }
 .notif-item-top strong {
   font-size: 0.88rem;
-  color: var(--ink);
+  color: var(--text);
   line-height: 1.25;
 }
 .notif-item-time {
   font-size: 0.68rem;
-  color: var(--muted);
+  color: var(--text-muted);
   white-space: nowrap;
   flex-shrink: 0;
 }
@@ -4435,7 +4442,7 @@ body.values-hidden .history-month-sub {
   text-align: center;
   gap: 6px;
   padding: 28px 16px;
-  color: var(--muted);
+  color: var(--text-muted);
 }
 .notif-empty-icon {
   font-size: 1.8rem;
@@ -4443,7 +4450,7 @@ body.values-hidden .history-month-sub {
 }
 .notif-empty strong {
   font-size: 0.92rem;
-  color: var(--ink);
+  color: var(--text);
 }
 .notif-empty span {
   font-size: 0.8rem;
@@ -4459,7 +4466,7 @@ body.values-hidden .history-month-sub {
 .push-var-label {
   font-size: 0.72rem;
   font-weight: 700;
-  color: var(--muted);
+  color: var(--text-muted);
   margin-right: 2px;
 }
 .push-var-chip {
@@ -4499,7 +4506,7 @@ body.values-hidden .history-month-sub {
 .push-note {
   margin: 0;
   font-size: 0.72rem;
-  color: var(--muted);
+  color: var(--text-muted);
   text-align: center;
   line-height: 1.35;
 }
@@ -4526,7 +4533,7 @@ body.values-hidden .history-month-sub {
   flex-shrink: 0;
 }
 .head-dot {
-  color: var(--muted);
+  color: var(--text-muted);
   opacity: 0.5;
   font-size: 0.85rem;
 }

@@ -1,4 +1,4 @@
-const APP_VERSION = '63';
+const APP_VERSION = '66';
 const CACHE_NAME = `jr-finance-v${APP_VERSION}`;
 const ASSETS = [
   './',
@@ -51,16 +51,10 @@ self.addEventListener('activate', (event) => {
 });
 
 function fetchWithTimeout(req, ms) {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('timeout')), ms);
-    fetch(req).then((res) => {
-      clearTimeout(timer);
-      resolve(res);
-    }).catch((err) => {
-      clearTimeout(timer);
-      reject(err);
-    });
-  });
+  if (typeof AbortController === 'undefined') return fetch(req);
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms);
+  return fetch(req, { signal: ctrl.signal }).finally(() => clearTimeout(timer));
 }
 
 self.addEventListener('fetch', (event) => {
@@ -70,16 +64,16 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // Stale-while-revalidate for icons/images/manifest so logo renders in 0ms on splash!
+  // Stale-while-revalidate for icons/images/manifest (ignoreSearch matches ?v=45 in precache!)
   const isStaticAsset = /\.(png|jpg|jpeg|svg|webp|ico|webmanifest)$/i.test(url.pathname);
   if (isStaticAsset) {
     event.respondWith(
       caches.open(CACHE_NAME).then((cache) =>
-        cache.match(req).then((cached) => {
+        cache.match(req, { ignoreSearch: true }).then((cached) => {
           const networkPromise = fetch(req).then((res) => {
             if (res && res.status === 200) cache.put(req, res.clone());
             return res;
-          }).catch(() => cached);
+          }).catch(() => cached || new Response('', { status: 503 }));
           return cached || networkPromise;
         })
       )
@@ -87,13 +81,29 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-first with fast 2.2s timeout fallback to cache for HTML/CSS/JS
-  // (updates arrive immediately on good connections, zero hang on slow 4G!)
+  // Cache-first for versioned CSS/JS assets (eliminates version skew on slow 4G — updates arrive atomically with APP_VERSION!)
+  const isCodeAsset = /\.(css|js)$/i.test(url.pathname);
+  if (isCodeAsset) {
+    event.respondWith(
+      caches.open(CACHE_NAME).then((cache) =>
+        cache.match(req, { ignoreSearch: true }).then((cached) => {
+          if (cached) return cached;
+          return fetchWithTimeout(req, 4000).then((res) => {
+            if (res && res.status === 200) cache.put(req, res.clone());
+            return res;
+          }).catch(() => new Response('', { status: 503 }));
+        })
+      )
+    );
+    return;
+  }
+
+  // Network-first with fast 2.5s timeout fallback to cache for HTML navigation
   const isHtml = req.mode === 'navigate' || url.pathname.endsWith('.html') || url.pathname === '/';
   const netReq = isHtml ? new Request(req.url, { cache: 'no-store' }) : req;
 
   event.respondWith(
-    fetchWithTimeout(netReq, 2200)
+    fetchWithTimeout(netReq, 2500)
       .then((res) => {
         if (res && res.status === 200) {
           const copy = res.clone();
@@ -101,7 +111,11 @@ self.addEventListener('fetch', (event) => {
         }
         return res;
       })
-      .catch(() => caches.match(req).then((c) => c || (isHtml ? caches.match('./index.html') : undefined)))
+      .catch(() =>
+        caches.match(req, { ignoreSearch: true }).then((c) =>
+          c || (isHtml ? caches.match('./index.html', { ignoreSearch: true }) : null) || new Response('', { status: 503 })
+        )
+      )
   );
 });
 
@@ -140,11 +154,14 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const targetUrl = (event.notification.data && event.notification.data.url) || './index.html';
+  const rawUrl = (event.notification.data && event.notification.data.url) || './index.html';
+  const targetUrl = new URL(rawUrl, self.registration.scope).href;
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
       for (const client of clientList) {
-        if ('focus' in client) return client.focus();
+        if (client.url && client.url.startsWith(self.registration.scope) && 'focus' in client) {
+          return client.focus();
+        }
       }
       if (self.clients.openWindow) return self.clients.openWindow(targetUrl);
     })

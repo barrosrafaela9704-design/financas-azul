@@ -9,6 +9,7 @@
   const TABLE = 'user_records';
 
   let currentSession = null;
+  let refreshInFlight = null;
 
   function translateError(msg) {
     const m = String(msg || '').toLowerCase();
@@ -127,24 +128,37 @@
 
   async function refreshSession() {
     if (!currentSession || !currentSession.refresh_token) return null;
-    try {
-      const json = await authRequest('/token?grant_type=refresh_token', {
-        refresh_token: currentSession.refresh_token
-      });
-      const next = normalizeSession(json);
-      if (next) {
-        saveSession(next);
-        return next;
-      }
-    } catch (err) {
-      // NEVER log the user out on transient network/offline errors — only on explicit invalid token!
-      if (err && (err.status === 400 || err.status === 401)) {
-        saveSession(null);
-        return null;
+    if (refreshInFlight) return refreshInFlight;
+    const tokenUsed = currentSession.refresh_token;
+    refreshInFlight = (async () => {
+      try {
+        const json = await authRequest('/token?grant_type=refresh_token', {
+          refresh_token: tokenUsed
+        });
+        const next = normalizeSession(json);
+        if (next) {
+          saveSession(next);
+          return next;
+        }
+      } catch (err) {
+        // NEVER log the user out on transient network/offline errors — only on explicit invalid token,
+        // and never wipe a session that was already rotated by another concurrent call!
+        if (err && (err.status === 400 || err.status === 401)) {
+          if (currentSession && currentSession.refresh_token === tokenUsed) {
+            saveSession(null);
+            return null;
+          }
+          return currentSession;
+        }
+        return currentSession;
       }
       return currentSession;
+    })();
+    try {
+      return await refreshInFlight;
+    } finally {
+      refreshInFlight = null;
     }
-    return currentSession;
   }
 
   async function ensureValidSession() {
@@ -239,7 +253,7 @@
     const pageSize = 1000;
     let offset = 0;
     while (true) {
-      const rows = await restRequest(`/${TABLE}?select=store,id,data&limit=${pageSize}&offset=${offset}`, {
+      const rows = await restRequest(`/${TABLE}?select=store,id,data&order=store.asc,id.asc&limit=${pageSize}&offset=${offset}`, {
         method: 'GET'
       });
       if (!Array.isArray(rows) || !rows.length) break;
@@ -265,7 +279,7 @@
   async function upsertRecords(store, items) {
     if (!Array.isArray(items) || !items.length) return;
     const session = await ensureValidSession();
-    if (!session) return;
+    if (!session) throw new Error('Sessão expirada. Entre novamente.');
     const uid = session.user.id;
     const rows = items.map((item) => ({
       user_id: uid,
@@ -289,7 +303,7 @@
 
   async function deleteRecord(store, id) {
     const session = await ensureValidSession();
-    if (!session) return;
+    if (!session) throw new Error('Sessão expirada. Entre novamente.');
     const encStore = encodeURIComponent(store);
     const encId = encodeURIComponent(String(id));
     await restRequest(`/${TABLE}?store=eq.${encStore}&id=eq.${encId}`, {
@@ -299,7 +313,7 @@
 
   async function clearStore(store) {
     const session = await ensureValidSession();
-    if (!session) return;
+    if (!session) throw new Error('Sessão expirada. Entre novamente.');
     const encStore = encodeURIComponent(store);
     await restRequest(`/${TABLE}?store=eq.${encStore}`, {
       method: 'DELETE'

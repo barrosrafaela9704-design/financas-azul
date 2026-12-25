@@ -84,8 +84,8 @@
           .filter((tx) => tx.accountId === acc.id && tx.type === 'expense')
           .reduce((s, tx) => s + (Number(tx.amount) || 0), 0);
         const futSum = state.transactions
-          .filter((tx) => tx.accountId === acc.id && tx.type === 'expense' && tx.date && tx.date.slice(0, 7) >= mk)
-          .reduce((s, tx) => s + (Number(tx.amount) || 0), 0);
+          .filter((tx) => tx.accountId === acc.id && tx.type === 'expense' && !tx.paid && tx.date && tx.date.slice(0, 7) >= mk)
+          .reduce((s, tx) => s + (FinApp.toAmount ? FinApp.toAmount(tx.amount) : (Number(tx.amount) || 0)), 0);
         const limit = Number(acc.limit) || 0;
         return { acc, monthSum, futSum, limit, usedPct: limit > 0 ? Math.round((futSum / limit) * 100) : 0 };
       })
@@ -170,7 +170,9 @@
           const cn = norm(c.name);
           return words.some((w) => cn.includes(w));
         });
+        const isSpendingQuery = /gast|paguei|dei/.test(q);
         const matchedTxs = snap.monthTxs.filter((tx) => {
+          if (isSpendingQuery && tx.type !== 'expense') return false;
           const desc = norm(tx.description || '');
           const cn = norm(snap.findCat(tx.categoryId).name);
           return words.some((w) => desc.includes(w) || cn.includes(w));
@@ -290,8 +292,20 @@
       };
     }
 
-    // 5. Micro-saving / Reserve / Investments ("como faço para juntar dinheiro", "economizar", "poupar", "guardar")
-    if (/juntar|acumul|separar|economiz|poupar|guardar|reserva|emergencia|investi|cdb|tesouro|selic|cdi|10|20|50|meta|habito|enriquecer|sobrar dinheiro|dinheiro/.test(q)) {
+    // 5. 50-30-20 Rule (checked BEFORE reserve/savings so "50-30-20" isn't shadowed by loose numbers!)
+    if (/50.?30.?20|regra|dividir salario|dividir renda/.test(q)) {
+      const base = t.income > 0 ? t.income : 0;
+      const calc = base > 0
+        ? `\n\n**Com sua entrada de ${brl(base)}:**\n• **50% Essenciais**: ${brl(base * 0.5)}\n• **30% Estilo de vida**: ${brl(base * 0.3)}\n• **20% Reserva / metas**: ${brl(base * 0.2)}`
+        : '';
+      return {
+        text: `A **regra 50-30-20** organiza sua renda líquida em três blocos:\n• **50%** contas essenciais\n• **30%** lazer e compras pessoais\n• **20%** reserva, investimentos ou quitar dívidas.${calc}`,
+        chips: ['Analise minhas finanças', 'Onde cortar gastos?']
+      };
+    }
+
+    // 6. Micro-saving / Reserve / Investments ("como faço para juntar dinheiro", "economizar", "poupar", "guardar")
+    if (/juntar|acumul|separar|economiz|poupar|guardar|reserva|emergencia|investi|cdb|tesouro|selic|cdi|\b10\b|\b20\b|\b50\b|meta|habito|enriquecer|sobrar dinheiro|dinheiro/.test(q)) {
       const ideal6m = snap.fixedMonthly > 0 ? snap.fixedMonthly * 6 : 0;
       const missing = ideal6m > 0 ? Math.max(0, ideal6m - snap.totalSaved) : 0;
       const topVar = (snap.variableCats.length ? snap.variableCats : snap.sortedCats).slice(0, 2);
@@ -304,18 +318,6 @@
       return {
         text: `**Plano para juntar dinheiro (${monthName}):**\n• Guardado hoje: **${brl(snap.totalSaved)}**${snap.totalTarget > 0 ? ` de ${brl(snap.totalTarget)}` : ''}\n${ideal6m > 0 ? `• Reserva ideal (6 meses dos gastos fixos): **${brl(ideal6m)}**${missing > 0 ? ` (faltam ${brl(missing)})` : ' — alcançada!'}\n` : ''}\n${microLine}${cutSuggestion}\n\n💡 **Onde deixar:** prefira **liquidez diária** (**Tesouro Selic** ou **CDB 100% do CDI**).`,
         chips: ['Onde cortar gastos?', 'Como fechei o mês?', 'Regra 50-30-20', 'Comparar com mês passado']
-      };
-    }
-
-    // 6. 50-30-20 Rule
-    if (/50.?30.?20|regra|dividir salario|dividir renda/.test(q)) {
-      const base = t.income > 0 ? t.income : 0;
-      const calc = base > 0
-        ? `\n\n**Com sua entrada de ${brl(base)}:**\n• **50% Essenciais**: ${brl(base * 0.5)}\n• **30% Estilo de vida**: ${brl(base * 0.3)}\n• **20% Reserva / metas**: ${brl(base * 0.2)}`
-        : '';
-      return {
-        text: `A **regra 50-30-20** organiza sua renda líquida em três blocos:\n• **50%** contas essenciais\n• **30%** lazer e compras pessoais\n• **20%** reserva, investimentos ou quitar dívidas.${calc}`,
-        chips: ['Analise minhas finanças', 'Onde cortar gastos?']
       };
     }
 
@@ -369,32 +371,35 @@
       const snap = buildFinancialSnapshot(state);
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 26000);
-      const res = await fetch(`${SUPABASE_URL}/functions/v1/jr-ai`, {
-        method: 'POST',
-        headers: {
-          apikey: SUPABASE_KEY,
-          Authorization: `Bearer ${session.access_token}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          question,
-          context: buildContextForLLM(snap),
-          history: history.slice(0, -1).slice(-10).filter((m, idx, arr) => {
-            const firstUser = arr.findIndex((x) => x.role === 'user');
-            return firstUser !== -1 && idx >= firstUser;
-          }).map((m) => ({ role: m.role, text: m.text }))
-        }),
-        signal: ctrl.signal
-      });
-      clearTimeout(timer);
-      const data = await res.json().catch(() => null);
-      if (!res.ok) {
-        const msg = (data && (data.error || data.message)) || `Erro HTTP ${res.status}`;
-        console.warn('JR Consultor (Gemini):', res.status, msg);
-        return { error: msg };
+      try {
+        const res = await fetch(`${SUPABASE_URL}/functions/v1/jr-ai`, {
+          method: 'POST',
+          headers: {
+            apikey: SUPABASE_KEY,
+            Authorization: `Bearer ${session.access_token}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            question,
+            context: buildContextForLLM(snap),
+            history: history.slice(0, -1).slice(-10).filter((m, idx, arr) => {
+              const firstUser = arr.findIndex((x) => x.role === 'user');
+              return firstUser !== -1 && idx >= firstUser;
+            }).map((m) => ({ role: m.role, text: m.text }))
+          }),
+          signal: ctrl.signal
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok) {
+          const msg = (data && (data.error || data.message)) || `Erro HTTP ${res.status}`;
+          console.warn('JR Consultor (Gemini):', res.status, msg);
+          return { error: msg };
+        }
+        if (data && data.reply) return { text: data.reply, model: data.model || 'Gemini', chips: [], live: true };
+        return { error: 'Resposta vazia do servidor.' };
+      } finally {
+        clearTimeout(timer);
       }
-      if (data && data.reply) return { text: data.reply, model: data.model || 'Gemini', chips: [], live: true };
-      return { error: 'Resposta vazia do servidor.' };
     } catch (err) {
       const msg = err && err.name === 'AbortError' ? 'Tempo esgotado.' : String((err && err.message) || err);
       console.warn('JR Consultor (Gemini):', msg);
@@ -440,10 +445,20 @@
     const chipsBox = document.getElementById('ai-chips');
     const form = document.getElementById('ai-form');
     const input = document.getElementById('ai-input');
+    const sendBtn = form ? form.querySelector('.ai-send-btn') : null;
+    let isSending = false;
+
+    function setBusy(busy) {
+      isSending = busy;
+      if (sendBtn) sendBtn.disabled = busy;
+      if (chipsBox) {
+        chipsBox.querySelectorAll('button').forEach((b) => { b.disabled = busy; });
+      }
+    }
 
     function renderChips() {
       if (!chipsBox) return;
-      chipsBox.innerHTML = activeChips.map((s) => `<button type="button" class="ai-chip" data-ai-q="${esc(s)}">${esc(s)}</button>`).join('');
+      chipsBox.innerHTML = activeChips.map((s) => `<button type="button" class="ai-chip" data-ai-q="${esc(s)}" ${isSending ? 'disabled' : ''}>${esc(s)}</button>`).join('');
       chipsBox.querySelectorAll('[data-ai-q]').forEach((btn) => {
         btn.addEventListener('click', () => ask(btn.dataset.aiQ));
       });
@@ -467,33 +482,39 @@
     }
 
     async function ask(q) {
+      if (isSending) return;
       const clean = String(q || '').trim();
       if (!clean) return;
+      setBusy(true);
       history.push({ role: 'user', text: clean });
       if (input) input.value = '';
       renderMsgs(true);
 
-      // Prefer live Gemini AI for natural, human conversation; fallback locally only if unavailable
-      const remote = await tryRemoteAI(clean, state, history);
-      const statusEl = document.getElementById('ai-status-line');
-      if (remote && remote.live) {
-        if (statusEl) statusEl.textContent = 'JR Consultor · Online';
-        history.push({ role: 'ai', text: remote.text });
-        activeChips = [];
-        renderChips();
-      } else {
-        const local = buildLocalReply(clean, state, ctx);
-        if (statusEl) {
-          const reason = remote && remote.error ? ` (${remote.error.slice(0, 120)})` : '';
-          statusEl.textContent = `Modo offline${reason}`;
-        }
-        history.push({ role: 'ai', text: local.text });
-        if (local.chips && local.chips.length) {
-          activeChips = local.chips;
+      try {
+        // Prefer live Gemini AI for natural, human conversation; fallback locally only if unavailable
+        const remote = await tryRemoteAI(clean, state, history);
+        const statusEl = document.getElementById('ai-status-line');
+        if (remote && remote.live) {
+          if (statusEl) statusEl.textContent = 'JR Consultor · Online';
+          history.push({ role: 'ai', text: remote.text });
+          activeChips = [];
           renderChips();
+        } else {
+          const local = buildLocalReply(clean, state, ctx);
+          if (statusEl) {
+            const reason = remote && remote.error ? ` (${remote.error.slice(0, 120)})` : '';
+            statusEl.textContent = `Modo offline${reason}`;
+          }
+          history.push({ role: 'ai', text: local.text });
+          if (local.chips && local.chips.length) {
+            activeChips = local.chips;
+            renderChips();
+          }
         }
+      } finally {
+        setBusy(false);
+        renderMsgs(false);
       }
-      renderMsgs(false);
     }
 
     renderChips();

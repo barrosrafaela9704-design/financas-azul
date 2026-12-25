@@ -16,11 +16,32 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.49.4';
 import webpush from 'npm:web-push@3.6.7';
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS'
-};
+const ALLOWED_ORIGINS = new Set([
+  'https://financas-azul.vercel.app'
+]);
+
+function getCorsHeaders(req: Request) {
+  const origin = req.headers.get('Origin') || '';
+  const isLocal = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
+  const allowOrigin = (ALLOWED_ORIGINS.has(origin) || isLocal) ? origin : 'https://financas-azul.vercel.app';
+  return {
+    'Access-Control-Allow-Origin': allowOrigin,
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Vary': 'Origin'
+  };
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function getSPMonthName(): string {
+  const mStr = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo',
+    month: '2-digit'
+  }).format(new Date());
+  const idx = Math.max(0, Math.min(11, parseInt(mStr, 10) - 1));
+  return PT_MONTHS[idx] || '';
+}
 
 const PT_MONTHS = [
   'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
@@ -72,9 +93,9 @@ function resolveGreeting(p: { sex?: string; greeting?: string }, name: string): 
   return inferGreetingFromName(name);
 }
 
-function personalizeText(template: string, firstName: string, greeting: string): string {
+function personalizeText(template: string, firstName: string, greeting: string, monthName?: string): string {
   let text = String(template || '');
-  const nowMonth = PT_MONTHS[new Date().getMonth()] || '';
+  const nowMonth = monthName || getSPMonthName();
   const greet = String(greeting || 'Olá').trim() || 'Olá';
 
   if (firstName) {
@@ -101,6 +122,7 @@ function personalizeText(template: string, firstName: string, greeting: string):
 }
 
 Deno.serve(async (req) => {
+  const corsHeaders = getCorsHeaders(req);
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
   }
@@ -116,7 +138,13 @@ Deno.serve(async (req) => {
     const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
     const anonKey = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
     const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
-    const adminEmail = (Deno.env.get('ADMIN_EMAIL') ?? 'barros.rafaela@outlook.com').trim().toLowerCase();
+    const adminEmail = (Deno.env.get('ADMIN_EMAIL') ?? '').trim().toLowerCase();
+    if (!adminEmail) {
+      return new Response(JSON.stringify({ error: 'ADMIN_EMAIL não configurado nos Secrets.' }), {
+        status: 500,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+      });
+    }
 
     // 1. Validate caller JWT with Auth server
     const userClient = createClient(supabaseUrl, anonKey, {
@@ -137,19 +165,79 @@ Deno.serve(async (req) => {
     }
 
     const adminClient = createClient(supabaseUrl, serviceKey);
-    const body = await req.json();
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return new Response(JSON.stringify({ error: 'Requisição inválida.' }), {
+        status: 400,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+      });
+    }
+
+    // Paginated helpers so PostgREST 1000-row cap and listUsers cap never truncate clients!
+    const fetchAllProfiles = async () => {
+      const all: Array<{ user_id: string; data?: Record<string, unknown> }> = [];
+      let offset = 0;
+      const pageSize = 1000;
+      while (true) {
+        const { data, error } = await adminClient
+          .from('user_records')
+          .select('user_id, data')
+          .eq('store', 'settings')
+          .eq('id', 'user-profile')
+          .order('user_id', { ascending: true })
+          .range(offset, offset + pageSize - 1);
+        if (error) throw error;
+        if (!data || !data.length) break;
+        all.push(...data);
+        if (data.length < pageSize) break;
+        offset += pageSize;
+      }
+      return all;
+    };
+
+    const fetchAllSubs = async (onlyUserId?: string | null) => {
+      const all: Array<{ id: string; user_id: string; endpoint: string; p256dh: string; auth: string }> = [];
+      let offset = 0;
+      const pageSize = 1000;
+      while (true) {
+        let q = adminClient
+          .from('push_subscriptions')
+          .select('id, user_id, endpoint, p256dh, auth')
+          .order('id', { ascending: true })
+          .range(offset, offset + pageSize - 1);
+        if (onlyUserId) q = q.eq('user_id', onlyUserId);
+        const { data, error } = await q;
+        if (error) throw error;
+        if (!data || !data.length) break;
+        all.push(...data);
+        if (data.length < pageSize) break;
+        offset += pageSize;
+      }
+      return all;
+    };
+
+    const listAllAuthUsers = async () => {
+      const all: Array<{ id: string; email?: string; user_metadata?: Record<string, unknown> }> = [];
+      let page = 1;
+      const perPage = 1000;
+      while (true) {
+        const { data, error } = await adminClient.auth.admin.listUsers({ page, perPage });
+        if (error) throw error;
+        const batch = data?.users || [];
+        if (!batch.length) break;
+        all.push(...batch);
+        if (batch.length < perPage) break;
+        page += 1;
+      }
+      return all;
+    };
 
     // Helper: load profile names from user_records (real columns: user_id, store, id, data)
     const loadProfilesMap = async () => {
       const map = new Map<string, { name: string; firstName: string; greeting: string; sex: string }>();
-      const { data: profiles, error: profErr } = await adminClient
-        .from('user_records')
-        .select('user_id, data')
-        .eq('store', 'settings')
-        .eq('id', 'user-profile');
-      if (profErr) console.warn('send-push loadProfilesMap error:', profErr.message);
+      const profiles = await fetchAllProfiles();
 
-      for (const row of profiles || []) {
+      for (const row of profiles) {
         const raw = (row as { user_id: string; data?: { value?: { name?: string; greeting?: string; sex?: string }; name?: string; greeting?: string; sex?: string } }).data || {};
         const p = (raw.value && typeof raw.value === 'object') ? raw.value : raw;
         const name = String(p.name || '').trim();
@@ -166,15 +254,15 @@ Deno.serve(async (req) => {
     };
 
     // Action: list recipients for the admin dropdown
-    if (body && body.action === 'list-users') {
-      const profilesMap = await loadProfilesMap();
-      const { data: subs } = await adminClient
-        .from('push_subscriptions')
-        .select('user_id');
-      const pushUserIds = new Set((subs || []).map((s) => s.user_id));
+    if (body.action === 'list-users') {
+      const [profilesMap, subs, authUsers] = await Promise.all([
+        loadProfilesMap(),
+        fetchAllSubs(null),
+        listAllAuthUsers()
+      ]);
+      const pushUserIds = new Set(subs.map((s) => s.user_id));
 
-      const { data: usersRes } = await adminClient.auth.admin.listUsers({ perPage: 200 });
-      const users = (usersRes?.users || []).map((u) => {
+      const users = authUsers.map((u) => {
         const prof = profilesMap.get(u.id);
         const metaName = String((u.user_metadata && (u.user_metadata.full_name || u.user_metadata.name)) || '').trim();
         const fullName = (prof && prof.name) || metaName || '';
@@ -193,7 +281,8 @@ Deno.serve(async (req) => {
       );
     }
 
-    // 2. Read notification template payload
+    // 2. Read & validate notification template payload BEFORE any DB write!
+    const spMonth = getSPMonthName();
     const titleTemplate = String(body.title || 'Novo aviso').trim().slice(0, 100);
     const bodyTemplate = String(body.body || '').trim().slice(0, 260);
     const targetUserId = body.targetUserId && body.targetUserId !== 'all'
@@ -206,28 +295,14 @@ Deno.serve(async (req) => {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' }
       });
     }
-
-    // 3. Save in public.app_notifications for the in-app Bell (even if user hasn't allowed Push!)
-    let savedInApp = false;
-    let inAppError = '';
-    try {
-      const { error: insErr } = await adminClient
-        .from('app_notifications')
-        .insert({
-          title: titleTemplate,
-          body: bodyTemplate,
-          target_user_id: targetUserId
-        });
-      if (insErr) {
-        inAppError = insErr.message;
-      } else {
-        savedInApp = true;
-      }
-    } catch (e) {
-      inAppError = String((e as Error)?.message || e);
+    if (targetUserId && !UUID_RE.test(targetUserId)) {
+      return new Response(JSON.stringify({ error: 'Destinatário inválido.' }), {
+        status: 400,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+      });
     }
 
-    // 4. Configure VAPID
+    // 3. Validate VAPID BEFORE inserting in app_notifications (prevents duplicate bell rows on 500!)
     const vapidPublic = Deno.env.get('VAPID_PUBLIC_KEY') ?? '';
     const vapidPrivate = Deno.env.get('VAPID_PRIVATE_KEY') ?? '';
     const vapidSubject = Deno.env.get('VAPID_SUBJECT') ?? `mailto:${adminEmail}`;
@@ -239,22 +314,36 @@ Deno.serve(async (req) => {
     }
     webpush.setVapidDetails(vapidSubject, vapidPublic, vapidPrivate);
 
-    // 5. Load matching subscriptions + client profile names
-    let subsQuery = adminClient
-      .from('push_subscriptions')
-      .select('id, user_id, endpoint, p256dh, auth');
-    if (targetUserId) {
-      subsQuery = subsQuery.eq('user_id', targetUserId);
+    // 4. Save in public.app_notifications with {mes} already resolved in America/Sao_Paulo time
+    let savedInApp = false;
+    let inAppError = '';
+    try {
+      const { error: insErr } = await adminClient
+        .from('app_notifications')
+        .insert({
+          title: titleTemplate.replace(/\{mes\}/gi, spMonth),
+          body: bodyTemplate.replace(/\{mes\}/gi, spMonth),
+          target_user_id: targetUserId
+        });
+      if (insErr) {
+        inAppError = insErr.message;
+      } else {
+        savedInApp = true;
+      }
+    } catch (e) {
+      inAppError = String((e as Error)?.message || e);
     }
-    const { data: subs, error: dbErr } = await subsQuery;
-    if (dbErr) throw dbErr;
 
-    const profilesMap = await loadProfilesMap();
+    // 5. Load matching subscriptions + client profile names (paginated)
+    const [subs, profilesMap, authUsers] = await Promise.all([
+      fetchAllSubs(targetUserId),
+      loadProfilesMap(),
+      listAllAuthUsers()
+    ]);
 
     // Fallback to auth metadata for any user without profile name saved in user_records
     const fallbackMeta = new Map<string, { firstName: string; sex: string }>();
-    const { data: usersRes } = await adminClient.auth.admin.listUsers({ perPage: 200 });
-    for (const u of usersRes?.users || []) {
+    for (const u of authUsers) {
       const metaName = String((u.user_metadata && (u.user_metadata.full_name || u.user_metadata.name)) || '').trim();
       const metaSex = String((u.user_metadata && u.user_metadata.sex) || '').trim().toUpperCase();
       fallbackMeta.set(u.id, { firstName: extractFirstName(metaName), sex: metaSex });
@@ -265,15 +354,15 @@ Deno.serve(async (req) => {
     const staleIds: string[] = [];
 
     await Promise.all(
-      (subs || []).map(async (sub) => {
+      subs.map(async (sub) => {
         const prof = profilesMap.get(sub.user_id);
         const meta = fallbackMeta.get(sub.user_id);
         const firstName = (prof && prof.firstName) || (meta && meta.firstName) || '';
         const sex = (prof && prof.sex) || (meta && meta.sex) || '';
         const greeting = resolveGreeting({ sex, greeting: prof && prof.greeting }, firstName);
 
-        const personalTitle = personalizeText(titleTemplate, firstName, greeting) || 'Novo aviso';
-        const personalBody = personalizeText(bodyTemplate, firstName, greeting);
+        const personalTitle = personalizeText(titleTemplate, firstName, greeting, spMonth) || 'Novo aviso';
+        const personalBody = personalizeText(bodyTemplate, firstName, greeting, spMonth);
 
         const payload = JSON.stringify({
           title: personalTitle,

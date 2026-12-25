@@ -16,11 +16,31 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.49.4';
 import webpush from 'npm:web-push@3.6.7';
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-cron-secret',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS'
-};
+const ALLOWED_ORIGINS = new Set([
+  'https://financas-azul.vercel.app'
+]);
+
+function getCorsHeaders(req: Request) {
+  const origin = req.headers.get('Origin') || '';
+  const isLocal = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
+  const allowOrigin = (ALLOWED_ORIGINS.has(origin) || isLocal) ? origin : 'https://financas-azul.vercel.app';
+  return {
+    'Access-Control-Allow-Origin': allowOrigin,
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-cron-secret',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Vary': 'Origin'
+  };
+}
+
+function safeEqual(a: string, b: string): boolean {
+  const enc = new TextEncoder();
+  const ba = enc.encode(a);
+  const bb = enc.encode(b);
+  if (ba.length !== bb.length) return false;
+  let diff = 0;
+  for (let i = 0; i < ba.length; i++) diff |= ba[i] ^ bb[i];
+  return diff === 0;
+}
 
 interface Tx {
   id: string;
@@ -29,6 +49,7 @@ interface Tx {
   amount?: number;
   description?: string;
   paid?: boolean;
+  isDemo?: boolean;
   categoryId?: string;
 }
 
@@ -108,6 +129,7 @@ async function polishWithGemini(apiKey: string, draftPrompt: string, fallbackTit
 }
 
 Deno.serve(async (req) => {
+  const corsHeaders = getCorsHeaders(req);
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (req.method !== 'POST') {
     return new Response(JSON.stringify({ error: 'Method not allowed' }), {
@@ -116,19 +138,22 @@ Deno.serve(async (req) => {
     });
   }
 
+  const startedAt = Date.now();
+  const AI_BUDGET_MS = 22_000;
+
   try {
     const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
     const anonKey = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
     const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
-    const adminEmail = (Deno.env.get('ADMIN_EMAIL') ?? 'barros.rafaela@outlook.com').trim().toLowerCase();
+    const adminEmail = (Deno.env.get('ADMIN_EMAIL') ?? '').trim().toLowerCase();
     const cronSecret = (Deno.env.get('CRON_SECRET') ?? '').trim();
     const geminiKey = (Deno.env.get('GEMINI_API_KEY') ?? '').trim();
 
-    // Auth: accept either valid CRON_SECRET header OR admin user JWT
+    // Auth: accept either valid CRON_SECRET header (constant-time) OR admin user JWT
     const reqCronSecret = (req.headers.get('x-cron-secret') ?? '').trim();
-    let authorized = Boolean(cronSecret && reqCronSecret && reqCronSecret === cronSecret);
+    let authorized = Boolean(cronSecret && reqCronSecret && safeEqual(reqCronSecret, cronSecret));
 
-    if (!authorized) {
+    if (!authorized && adminEmail) {
       const authHeader = req.headers.get('Authorization') || '';
       const userClient = createClient(supabaseUrl, anonKey, {
         global: { headers: { Authorization: authHeader } }
@@ -148,7 +173,7 @@ Deno.serve(async (req) => {
 
     const vapidPublic = Deno.env.get('VAPID_PUBLIC_KEY') ?? '';
     const vapidPrivate = Deno.env.get('VAPID_PRIVATE_KEY') ?? '';
-    const vapidSubject = Deno.env.get('VAPID_SUBJECT') ?? `mailto:${adminEmail}`;
+    const vapidSubject = Deno.env.get('VAPID_SUBJECT') ?? (adminEmail ? `mailto:${adminEmail}` : 'mailto:contato@jrfinance.app');
     if (vapidPublic && vapidPrivate) {
       webpush.setVapidDetails(vapidSubject, vapidPublic, vapidPrivate);
     }
@@ -162,21 +187,119 @@ Deno.serve(async (req) => {
     const yesterday = getSPDateParts(-1);
     const curMonth = today.iso.slice(0, 7);
 
-    // Load all profiles, transactions, push subs, and auth metadata in parallel
-    const [profilesRes, txRes, subsRes, usersRes, sentLogRes] = await Promise.all([
-      adminClient.from('user_records').select('user_id, data').eq('store', 'settings').eq('id', 'user-profile'),
-      adminClient.from('user_records').select('user_id, data').eq('store', 'transactions'),
-      adminClient.from('push_subscriptions').select('id, user_id, endpoint, p256dh, auth'),
-      adminClient.auth.admin.listUsers({ perPage: 200 }),
-      adminClient.from('ai_notification_log').select('user_id, kind').eq('sent_date', today.iso)
+    // Paginated loaders so 1000-row PostgREST cap & listUsers cap never truncate clients!
+    const fetchAllProfiles = async () => {
+      const all: Array<{ user_id: string; data?: Record<string, unknown> }> = [];
+      let offset = 0;
+      while (true) {
+        const { data, error } = await adminClient
+          .from('user_records')
+          .select('user_id, data')
+          .eq('store', 'settings')
+          .eq('id', 'user-profile')
+          .order('user_id', { ascending: true })
+          .range(offset, offset + 999);
+        if (error) throw error;
+        if (!data || !data.length) break;
+        all.push(...data);
+        if (data.length < 1000) break;
+        offset += 1000;
+      }
+      return all;
+    };
+
+    const fetchRelevantTxs = async () => {
+      const all: Array<{ user_id: string; data?: Record<string, unknown> }> = [];
+      let offset = 0;
+      while (true) {
+        let q = adminClient
+          .from('user_records')
+          .select('user_id, data')
+          .eq('store', 'transactions')
+          .order('user_id', { ascending: true })
+          .order('id', { ascending: true })
+          .range(offset, offset + 999);
+        // On non-Mondays, we only need yesterday/today/tomorrow! On Mondays, include current month too.
+        if (today.weekday !== 'Mon') {
+          q = q.in('data->>date', [yesterday.iso, today.iso, tomorrow.iso]);
+        } else {
+          q = q.or(`data->>date.in.(${yesterday.iso},${today.iso},${tomorrow.iso}),data->>date.like.${curMonth}%`);
+        }
+        const { data, error } = await q;
+        if (error) throw error;
+        if (!data || !data.length) break;
+        all.push(...data);
+        if (data.length < 1000) break;
+        offset += 1000;
+      }
+      return all;
+    };
+
+    const fetchAllSubs = async () => {
+      const all: Array<{ id: string; user_id: string; endpoint: string; p256dh: string; auth: string }> = [];
+      let offset = 0;
+      while (true) {
+        const { data, error } = await adminClient
+          .from('push_subscriptions')
+          .select('id, user_id, endpoint, p256dh, auth')
+          .order('id', { ascending: true })
+          .range(offset, offset + 999);
+        if (error) throw error;
+        if (!data || !data.length) break;
+        all.push(...data);
+        if (data.length < 1000) break;
+        offset += 1000;
+      }
+      return all;
+    };
+
+    const listAllAuthUsers = async () => {
+      const all: Array<{ id: string; user_metadata?: Record<string, unknown> }> = [];
+      let page = 1;
+      while (true) {
+        const { data, error } = await adminClient.auth.admin.listUsers({ page, perPage: 1000 });
+        if (error) throw error;
+        const batch = data?.users || [];
+        if (!batch.length) break;
+        all.push(...batch);
+        if (batch.length < 1000) break;
+        page += 1;
+      }
+      return all;
+    };
+
+    const fetchSentLogToday = async () => {
+      const all: Array<{ user_id: string; kind: string }> = [];
+      let offset = 0;
+      while (true) {
+        const { data, error } = await adminClient
+          .from('ai_notification_log')
+          .select('user_id, kind')
+          .eq('sent_date', today.iso)
+          .range(offset, offset + 999);
+        if (error) throw error;
+        if (!data || !data.length) break;
+        all.push(...data);
+        if (data.length < 1000) break;
+        offset += 1000;
+      }
+      return all;
+    };
+
+    const [profilesRows, txRows, subsRows, authUsers, sentLogRows] = await Promise.all([
+      fetchAllProfiles(),
+      fetchRelevantTxs(),
+      fetchAllSubs(),
+      listAllAuthUsers(),
+      fetchSentLogToday()
     ]);
 
     const nameMap = new Map<string, string>();
-    for (const u of usersRes.data?.users || []) {
+    for (const u of authUsers) {
       const m = String(u.user_metadata?.full_name || u.user_metadata?.name || '').trim();
       if (m) nameMap.set(u.id, firstNameOf(m));
     }
-    for (const row of profilesRes.data || []) {
+    for (const row of profilesRows) {
       const raw = (row as { user_id: string; data?: { value?: { name?: string }; name?: string } }).data || {};
       const p = raw.value && typeof raw.value === 'object' ? raw.value : raw;
       const fn = firstNameOf(String(p.name || ''));
@@ -184,29 +307,33 @@ Deno.serve(async (req) => {
     }
 
     const txByUser = new Map<string, Tx[]>();
-    for (const row of txRes.data || []) {
+    for (const row of txRows) {
       const raw = (row as { user_id: string; data?: { value?: Tx } & Tx }).data || {};
       const tx = (raw.value && typeof raw.value === 'object' ? raw.value : raw) as Tx;
-      if (!tx || !tx.date) continue;
+      // Skip invalid or demo transactions so clients never get real reminders for sample data!
+      if (!tx || !tx.date || tx.isDemo) continue;
       if (!txByUser.has(row.user_id)) txByUser.set(row.user_id, []);
       txByUser.get(row.user_id)!.push(tx);
     }
 
     const subsByUser = new Map<string, { id: string; endpoint: string; p256dh: string; auth: string }[]>();
-    for (const s of subsRes.data || []) {
+    for (const s of subsRows) {
       if (!subsByUser.has(s.user_id)) subsByUser.set(s.user_id, []);
       subsByUser.get(s.user_id)!.push(s);
     }
 
     const alreadySent = new Set<string>();
-    for (const l of sentLogRes.data || []) {
+    for (const l of sentLogRows) {
       alreadySent.add(`${l.user_id}|${l.kind}`);
     }
 
     const staleIds: string[] = [];
     const results: Array<{ userId: string; kind: string; title: string; body: string; pushSent: number; usedAI: boolean }> = [];
 
-    for (const [userId, txs] of txByUser.entries()) {
+    const entries = Array.from(txByUser.entries());
+    const CONCURRENCY = 5;
+
+    const processUser = async ([userId, txs]: [string, Tx[]]) => {
       const firstName = nameMap.get(userId) || '';
       const prefix = firstName ? `${firstName}, ` : '';
       const unpaid = txs.filter((t) => t.type === 'expense' && !t.paid);
@@ -239,7 +366,7 @@ Deno.serve(async (req) => {
           body: `${listTxt} — total de ${brl(sum)}. Quando pagar, é só dar o check lá no app!`,
           prompt: `Crie UMA notificação push curta, humana, calorosa e sem julgamento em português do Brasil (retorne JSON {"title":"...","body":"..."}). Nome da cliente: "${firstName || 'sem nome'}". Fato: HOJE (${today.br}) vencem ${dueToday.length} conta(s): ${listTxt}, somando ${brl(sum)}. Título até 48 chars (comece com o nome se houver), corpo até 140 chars lembrando com carinho de dar o check quando pagar.`
         });
-      } else if (dueTomorrow.length && !alreadySent.has(`${userId}|due-tomorrow`)) {
+      } else if (dueTomorrow.length && !alreadySent.has(`${userId}|due-tomorrow`) && !alreadySent.has(`${userId}|due-combo`)) {
         const sum = dueTomorrow.reduce((s, t) => s + (Number(t.amount) || 0), 0);
         const listTxt = summarizeItems(dueTomorrow);
         candidateAlerts.push({
@@ -277,9 +404,24 @@ Deno.serve(async (req) => {
         }
       }
 
-      if (!candidateAlerts.length) continue;
+      if (!candidateAlerts.length) return;
       const alert = candidateAlerts[0];
-      const finalMsg = await polishWithGemini(geminiKey, alert.prompt, alert.title, alert.body);
+
+      // Atomic deduplication BEFORE saving notification or sending push!
+      if (!dryRun) {
+        const { error: logErr } = await adminClient
+          .from('ai_notification_log')
+          .insert({ user_id: userId, kind: alert.kind, sent_date: today.iso });
+        if (logErr) {
+          // Unique violation (23505) means another concurrent run already claimed this user today
+          return;
+        }
+      }
+
+      const useGemini = Boolean(geminiKey) && (Date.now() - startedAt) < AI_BUDGET_MS;
+      const finalMsg = useGemini
+        ? await polishWithGemini(geminiKey, alert.prompt, alert.title, alert.body)
+        : { title: alert.title, body: alert.body, usedAI: false };
 
       let pushSent = 0;
       if (!dryRun) {
@@ -289,12 +431,6 @@ Deno.serve(async (req) => {
           body: finalMsg.body,
           target_user_id: userId
         });
-
-        // Log deduplication so this user won't receive the same alert twice today
-        await adminClient.from('ai_notification_log').upsert(
-          { user_id: userId, kind: alert.kind, sent_date: today.iso },
-          { onConflict: 'user_id,kind,sent_date' }
-        );
 
         // Send Web Push to all active devices of this user
         const userSubs = subsByUser.get(userId) || [];
@@ -328,6 +464,11 @@ Deno.serve(async (req) => {
         pushSent,
         usedAI: finalMsg.usedAI
       });
+    };
+
+    for (let i = 0; i < entries.length; i += CONCURRENCY) {
+      const chunk = entries.slice(i, i + CONCURRENCY);
+      await Promise.all(chunk.map(processUser));
     }
 
     if (staleIds.length && !dryRun) {

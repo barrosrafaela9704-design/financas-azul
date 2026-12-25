@@ -23,6 +23,10 @@
   } catch (_) {}
 
   function nextSeq() {
+    try {
+      const stored = Number(localStorage.getItem(PENDING_SEQ_KEY) || 0) || 0;
+      if (stored > pendingSeq) pendingSeq = stored;
+    } catch (_) {}
     pendingSeq += 1;
     try { localStorage.setItem(PENDING_SEQ_KEY, String(pendingSeq)); } catch (_) {}
     return pendingSeq;
@@ -88,53 +92,52 @@
     if (onCloudError) onCloudError(err);
   }
 
-  function fireCloud(promise, ackStore, ackIds, seq) {
+  function scheduleFlush() {
     if (!cloudSyncEnabled || !FinApp.cloud) return;
-    promise
-      .then(() => {
-        if (ackStore && ackIds && seq) ackPendingOps(ackStore, ackIds, seq);
-      })
-      .catch((err) => notifyCloudError(err));
+    flushPendingSync(true).catch(() => {});
   }
 
-  async function flushPendingSync() {
+  async function flushPendingSync(notifyOnErr) {
     if (!cloudSyncEnabled || !FinApp.cloud) return false;
     if (flushPromise) return flushPromise;
     flushPromise = (async () => {
-      const queue = readPendingQueue().slice().sort((a, b) => (a.seq || 0) - (b.seq || 0));
-      if (!queue.length) return true;
-      let i = 0;
-      while (i < queue.length) {
-        const cur = queue[i];
-        try {
-          if (cur.op === 'clear') {
-            await FinApp.cloud.clearStore(cur.store);
-            ackPendingOps(cur.store, ['__ALL__'], cur.seq);
-            i++;
-          } else if (cur.op === 'delete') {
-            await FinApp.cloud.deleteRecord(cur.store, cur.id);
-            ackPendingOps(cur.store, [cur.id], cur.seq);
-            i++;
-          } else if (cur.op === 'upsert') {
-            const batch = [cur];
-            while (
-              i + batch.length < queue.length &&
-              queue[i + batch.length].op === 'upsert' &&
-              queue[i + batch.length].store === cur.store
-            ) {
-              batch.push(queue[i + batch.length]);
+      while (cloudSyncEnabled && FinApp.cloud) {
+        const queue = readPendingQueue().slice().sort((a, b) => (a.seq || 0) - (b.seq || 0));
+        if (!queue.length) return true;
+        let i = 0;
+        while (i < queue.length) {
+          const cur = queue[i];
+          try {
+            if (cur.op === 'clear') {
+              await FinApp.cloud.clearStore(cur.store);
+              ackPendingOps(cur.store, ['__ALL__'], cur.seq);
+              i++;
+            } else if (cur.op === 'delete') {
+              await FinApp.cloud.deleteRecord(cur.store, cur.id);
+              ackPendingOps(cur.store, [cur.id], cur.seq);
+              i++;
+            } else if (cur.op === 'upsert') {
+              const batch = [cur];
+              while (
+                i + batch.length < queue.length &&
+                queue[i + batch.length].op === 'upsert' &&
+                queue[i + batch.length].store === cur.store
+              ) {
+                batch.push(queue[i + batch.length]);
+              }
+              const items = batch.map((b) => b.item).filter(Boolean);
+              await FinApp.cloud.upsertRecords(cur.store, items);
+              for (const b of batch) ackPendingOps(b.store, [b.id], b.seq);
+              i += batch.length;
+            } else {
+              ackPendingOps(cur.store, [cur.id], cur.seq);
+              i++;
             }
-            const items = batch.map((b) => b.item).filter(Boolean);
-            await FinApp.cloud.upsertRecords(cur.store, items);
-            for (const b of batch) ackPendingOps(b.store, [b.id], b.seq);
-            i += batch.length;
-          } else {
-            ackPendingOps(cur.store, [cur.id], cur.seq);
-            i++;
+          } catch (err) {
+            if (notifyOnErr) notifyCloudError(err);
+            // Stop on first network/auth error and keep remaining ops queued safely!
+            return false;
           }
-        } catch (_) {
-          // Stop on first network/auth error and keep remaining ops queued safely!
-          return false;
         }
       }
       return !hasPendingSync();
@@ -294,8 +297,8 @@
       }
     }
 
-    // Mark defaults as seeded once any data exists so future deletions stay deleted forever
-    if (!defaultsSeeded && (accounts.length > 0 || categories.length > 0)) {
+    // Mark defaults as seeded once initialized so future deletions stay deleted forever
+    if (!defaultsSeeded) {
       await putLocal('settings', { id: 'defaults-seeded', value: true });
     }
   }
@@ -345,9 +348,9 @@
 
   function put(storeName, item) {
     localWriteCounter++;
-    const seq = enqueuePendingOp({ op: 'upsert', store: storeName, id: String(item.id), item });
+    enqueuePendingOp({ op: 'upsert', store: storeName, id: String(item.id), item });
     return putLocal(storeName, item).then((saved) => {
-      fireCloud(FinApp.cloud.upsertRecords(storeName, [item]), storeName, [item.id], seq);
+      scheduleFlush();
       return saved;
     });
   }
@@ -387,14 +390,11 @@
   function putMany(storeName, items) {
     localWriteCounter++;
     if (!Array.isArray(items) || !items.length) return Promise.resolve();
-    const seqs = items.map((item) => ({
-      id: String(item.id),
-      seq: enqueuePendingOp({ op: 'upsert', store: storeName, id: String(item.id), item })
-    }));
-    const lastSeq = seqs.length ? seqs[seqs.length - 1].seq : null;
-    const ids = seqs.map((s) => s.id);
+    items.forEach((item) => {
+      enqueuePendingOp({ op: 'upsert', store: storeName, id: String(item.id), item });
+    });
     return putManyLocal(storeName, items).then(() => {
-      fireCloud(FinApp.cloud.upsertRecords(storeName, items), storeName, ids, lastSeq);
+      scheduleFlush();
     });
   }
 
@@ -421,9 +421,9 @@
   function remove(storeName, id) {
     localWriteCounter++;
     const strId = String(id);
-    const seq = enqueuePendingOp({ op: 'delete', store: storeName, id: strId });
+    enqueuePendingOp({ op: 'delete', store: storeName, id: strId });
     return removeLocal(storeName, id).then(() => {
-      fireCloud(FinApp.cloud.deleteRecord(storeName, id), storeName, [strId], seq);
+      scheduleFlush();
     });
   }
 
@@ -448,9 +448,9 @@
 
   function clear(storeName) {
     localWriteCounter++;
-    const seq = enqueuePendingOp({ op: 'clear', store: storeName, id: '__ALL__' });
+    enqueuePendingOp({ op: 'clear', store: storeName, id: '__ALL__' });
     return clearLocal(storeName).then(() => {
-      fireCloud(FinApp.cloud.clearStore(storeName), storeName, ['__ALL__'], seq);
+      scheduleFlush();
     });
   }
 
@@ -499,6 +499,8 @@
       clearLocal('recurring'),
       clearLocal('settings')
     ]);
+    try { localStorage.removeItem(FALLBACK_KEY); } catch (_) {}
+    try { localStorage.removeItem(RECURRING_LS_KEY); } catch (_) {}
   }
 
   async function getSetting(id, fallback) {
@@ -548,7 +550,8 @@
     const recurring = Array.isArray(payload.recurring) ? payload.recurring : [];
     const settings = Array.isArray(payload.settings) ? payload.settings : [];
 
-    // Update local DB atomically first
+    // Update local DB atomically first and bump write counter so background pulls won't overwrite it
+    localWriteCounter++;
     await replaceLocalAll({
       transactions: payload.transactions,
       categories,

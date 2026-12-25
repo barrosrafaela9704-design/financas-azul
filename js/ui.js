@@ -372,7 +372,7 @@
             </svg>
           </div>
           <h3>Comece seu mês por aqui</h3>
-          <p>Lance seu salário no Bradesco, gastos no PicPay/Nubank ou parcelas do empréstimo no Mercado Livre.</p>
+          <p>Lance seu salário, gastos do dia a dia, faturas de cartão ou parcelas de empréstimo.</p>
           <div class="empty-actions">
             <button class="btn btn-primary" data-action="new-tx">1º lançamento</button>
             ${state.transactions.length === 0 ? `<button class="btn btn-secondary" data-action="load-demo">Carregar exemplo</button>` : ''}
@@ -541,7 +541,7 @@
 
     const isSumMode = Boolean(state.sumSelectMode);
     const sumSet = new Set(state.sumSelectedIds || []);
-    const unpaidFiltered = filtered.filter((t) => !t.paid);
+    const unpaidFiltered = filtered.filter((t) => !t.paid && t.type === 'expense');
     // Preserve click order so equation matches what the user tapped!
     const sumOrder = state.sumSelectedIds || [];
     const byId = new Map(unpaidFiltered.map((t) => [t.id, t]));
@@ -776,8 +776,8 @@
       if (acc.kind === 'credit') {
         const cardLimit = Number(acc.limit) || 0;
         const openFuture = state.transactions
-          .filter((t) => t.accountId === acc.id && t.type === 'expense' && t.date && t.date.slice(0, 7) >= state.currentMonth)
-          .reduce((s, t) => s + (Number(t.amount) || 0), 0);
+          .filter((t) => t.accountId === acc.id && t.type === 'expense' && !t.paid && t.date && t.date.slice(0, 7) >= state.currentMonth)
+          .reduce((s, t) => s + (FinApp.toAmount ? FinApp.toAmount(t.amount) : (Number(t.amount) || 0)), 0);
         const usedPct = cardLimit > 0 ? Math.min(100, Math.round((openFuture / cardLimit) * 100)) : 0;
         const available = Math.max(0, cardLimit - openFuture);
         const barColor = usedPct >= 90 ? '#DC2626' : usedPct >= 70 ? '#D97706' : acc.color;
@@ -869,8 +869,8 @@
           .reduce((s, t) => s + (Number(t.amount) || 0), 0);
 
         const futureTotal = state.transactions
-          .filter((t) => t.accountId === acc.id && t.type === 'expense' && t.date && t.date.slice(0, 7) >= state.currentMonth)
-          .reduce((s, t) => s + (Number(t.amount) || 0), 0);
+          .filter((t) => t.accountId === acc.id && t.type === 'expense' && !t.paid && t.date && t.date.slice(0, 7) >= state.currentMonth)
+          .reduce((s, t) => s + (FinApp.toAmount ? FinApp.toAmount(t.amount) : (Number(t.amount) || 0)), 0);
 
         const sectionLabel = acc.kind === 'loan' ? 'Parcelas por mês' : 'Faturas por mês';
         const isSelMode = Boolean(state.cardSelectMode && state.cardSelectMode[acc.id]);
@@ -906,14 +906,14 @@
                     ${hasCardInstallments ? `<button type="button" class="bulk-btn" data-action="select-installments-card-tx" data-id="${esc(acc.id)}" data-month="${esc(selectedMonth)}">Parcelas</button>` : ''}
                   </div>
                   <div style="display:flex;gap:5px">
-                    <button type="button" class="bulk-btn edit" data-action="bulk-edit-tx" ${selectedInCard.length === 0 ? 'disabled' : ''}>Editar</button>
-                    <button type="button" class="bulk-btn del" data-action="bulk-delete-tx" ${selectedInCard.length === 0 ? 'disabled' : ''}>Excluir</button>
+                    <button type="button" class="bulk-btn edit" data-action="bulk-edit-tx" data-id="${esc(acc.id)}" data-month="${esc(selectedMonth)}" ${selectedInCard.length === 0 ? 'disabled' : ''}>Editar</button>
+                    <button type="button" class="bulk-btn del" data-action="bulk-delete-tx" data-id="${esc(acc.id)}" data-month="${esc(selectedMonth)}" ${selectedInCard.length === 0 ? 'disabled' : ''}>Excluir</button>
                   </div>
                 </div>
                 ${selectedInCard.length > 0 ? `
                   <div class="bulk-sum-strip">
-                    <span class="bulk-sum-eq">${selectedInCard.map((it) => FinApp.formatBRL(it.amount).replace(/^R\$\s*/i, '')).join(' + ')} =</span>
-                    <strong>${FinApp.formatBRL(Math.abs(selCardSum))}</strong>
+                    <span class="bulk-sum-eq">${selectedInCard.map((it, idx) => `${it.type === 'income' ? (idx === 0 ? '-' : '- ') : (idx === 0 ? '' : '+ ')}${FinApp.formatBRL(it.amount).replace(/^R\$\s*/i, '')}`).join(' ')} =</span>
+                    <strong>${FinApp.formatBRL(selCardSum)}</strong>
                   </div>
                 ` : ''}
               ` : ''}
@@ -1227,8 +1227,12 @@
     // AI Financial Health Score (0-100) + Flexible Saving Habit Planner
     const mt = calcMonthTotals(state.transactions, state.currentMonth);
     let score = 55;
+    // Exclude reserve/savings transfers from consumption ratio so saving money never penalizes the score!
+    const consumptionExp = monthTxs
+      .filter((t) => t.categoryId !== 'cat-reserva')
+      .reduce((s, t) => s + (FinApp.toAmount ? FinApp.toAmount(t.amount) : (Number(t.amount) || 0)), 0);
     if (mt.income > 0) {
-      const ratio = mt.expense / mt.income;
+      const ratio = consumptionExp / mt.income;
       if (ratio <= 0.6) score += 25;
       else if (ratio <= 0.8) score += 16;
       else if (ratio <= 1.0) score += 4;
@@ -1435,10 +1439,11 @@
       ...calcMonthTotals(state.transactions, mk)
     }));
 
-    const greenMonths = summaries.filter((s) => s.count > 0 && s.projectedBalance > 0).length;
-    const redMonths = summaries.filter((s) => s.count > 0 && s.projectedBalance < 0).length;
+    const pastOrCurrent = summaries.filter((s) => s.monthKey <= base);
+    const greenMonths = pastOrCurrent.filter((s) => s.count > 0 && s.projectedBalance > 0).length;
+    const redMonths = pastOrCurrent.filter((s) => s.count > 0 && s.projectedBalance < 0).length;
 
-    const chartMonths = summaries.slice(0, 6).reverse();
+    const chartMonths = pastOrCurrent.slice(0, 6).reverse();
     const maxVal = Math.max(
       1,
       ...chartMonths.flatMap((m) => [m.income, m.expense])
@@ -1463,9 +1468,12 @@
     const rowsHtml = summaries.map((m) => {
       let tagClass = 'neutral';
       let tagText = 'Sem lançamentos';
-      const projected = m.income - m.expense;
+      const projected = m.projectedBalance;
       if (m.count > 0) {
-        if (projected > 0) { tagClass = 'green'; tagText = 'Fechou no verde'; }
+        if (m.monthKey > base) {
+          tagClass = 'neutral';
+          tagText = 'Previsto';
+        } else if (projected > 0) { tagClass = 'green'; tagText = 'Fechou no verde'; }
         else if (projected < 0) { tagClass = 'red'; tagText = 'Fechou no vermelho'; }
         else { tagClass = 'neutral'; tagText = 'Zerado'; }
       }

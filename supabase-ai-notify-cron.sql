@@ -3,9 +3,11 @@
 --
 -- IMPORTANTE ANTES DE RODAR:
 --   1. Em Edge Functions -> Secrets, crie um Secret chamado: CRON_SECRET
---      (pode inventar uma senha forte qualquer, ex.: jr_finance_auto_2026_x9k2)
---   2. Substitua SUA_SENHA_CRON_SECRET abaixo pela MESMA senha que você colocou no Secret.
---   3. Certifique-se de que a Edge Function "ai-notify" já foi publicada (Deploy).
+--      (invente uma senha longa exclusiva para o app, ex.: jr_finance_auto_2026_x9k2)
+--   2. Nas Settings da Edge Function "swift-worker" (ai-notify), deixe "Verify JWT" DESLIGADO (OFF)
+--      pois a autenticação do cron é feita pelo header x-cron-secret.
+--   3. (Recomendado) Salve a mesma senha no Supabase Vault com o nome 'jr_cron_secret'
+--      ou substitua SUA_SENHA_CRON_SECRET abaixo.
 
 -- Tabela de controle para nunca enviar aviso repetido no mesmo dia para o mesmo cliente
 create table if not exists public.ai_notification_log (
@@ -22,6 +24,9 @@ revoke all on table public.ai_notification_log from anon;
 revoke all on table public.ai_notification_log from authenticated;
 grant select, insert, update, delete on table public.ai_notification_log to service_role;
 
+create index if not exists idx_ai_notification_log_sent_date
+  on public.ai_notification_log (sent_date);
+
 -- Ativa extensões de agendamento e chamada HTTP no Supabase
 create extension if not exists pg_cron with schema extensions;
 create extension if not exists pg_net with schema extensions;
@@ -32,19 +37,23 @@ where exists (
   select 1 from cron.job where jobname = 'jr-finance-ai-notify-daily'
 );
 
--- Agenda todo dia às 09:00 de Brasília (12:00 UTC)
+-- Agenda todo dia às 09:00 de Brasília (12:00 UTC) com timeout de 30s
 select cron.schedule(
   'jr-finance-ai-notify-daily',
   '0 12 * * *',
   $$
   select
     net.http_post(
-      url := 'https://jiqtxmlkfaqsnjfevmzm.supabase.co/functions/v1/ai-notify',
+      url := 'https://jiqtxmlkfaqsnjfevmzm.supabase.co/functions/v1/swift-worker',
       headers := jsonb_build_object(
         'Content-Type', 'application/json',
-        'x-cron-secret', 'SUA_SENHA_CRON_SECRET'
+        'x-cron-secret', coalesce(
+          (select decrypted_secret from vault.decrypted_secrets where name = 'jr_cron_secret' limit 1),
+          'SUA_SENHA_CRON_SECRET'
+        )
       ),
-      body := '{}'::jsonb
+      body := '{}'::jsonb,
+      timeout_milliseconds := 30000
     ) as request_id;
   $$
 );

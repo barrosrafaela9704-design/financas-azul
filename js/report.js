@@ -15,6 +15,7 @@
      ====================================================================== */
   function toWinAnsi(str) {
     const clean = String(str == null ? '' : str)
+      .normalize('NFC')
       .replace(/[\u00A0\u202F]/g, ' ')
       .replace(/[\u2013\u2014]/g, '-')
       .replace(/[\u2018\u2019]/g, "'")
@@ -24,7 +25,8 @@
       .replace(/[\u2197\u2191]/g, '+')
       .replace(/[\u2199\u2193]/g, '-')
       .replace(/\u2026/g, '...')
-      .replace(/\r?\n/g, ' ');
+      .replace(/\r?\n/g, ' ')
+      .replace(/[\uD800-\uDFFF]/g, '');
     let out = '';
     for (let i = 0; i < clean.length; i++) {
       let code = clean.charCodeAt(i);
@@ -429,17 +431,18 @@
       monthKey: mk,
       ...FinApp.ui.calcMonthTotals(state.transactions, mk)
     }));
-    const greenMonths = summaries.filter((s) => s.count > 0 && s.projectedBalance > 0).length;
-    const redMonths = summaries.filter((s) => s.count > 0 && s.projectedBalance < 0).length;
-    const chartMonths = summaries.slice(0, 6).reverse();
+    const pastOrCurrent = summaries.filter((s) => s.monthKey <= base);
+    const greenMonths = pastOrCurrent.filter((s) => s.count > 0 && s.projectedBalance > 0).length;
+    const redMonths = pastOrCurrent.filter((s) => s.count > 0 && s.projectedBalance < 0).length;
+    const chartMonths = pastOrCurrent.slice(0, 6).reverse();
 
     const accountsData = state.accounts.map((acc) => {
       const txs = monthTxs.filter((t) => t.accountId === acc.id);
-      const inc = txs.filter((t) => t.type === 'income').reduce((s, t) => s + (Number(t.amount) || 0), 0);
-      const exp = txs.filter((t) => t.type === 'expense').reduce((s, t) => s + (Number(t.amount) || 0), 0);
-      const open = txs.filter((t) => t.type === 'expense' && !t.paid).reduce((s, t) => s + (Number(t.amount) || 0), 0);
+      const inc = txs.filter((t) => t.type === 'income').reduce((s, t) => s + (FinApp.toAmount ? FinApp.toAmount(t.amount) : (Number(t.amount) || 0)), 0);
+      const exp = txs.filter((t) => t.type === 'expense').reduce((s, t) => s + (FinApp.toAmount ? FinApp.toAmount(t.amount) : (Number(t.amount) || 0)), 0);
+      const open = txs.filter((t) => t.type === 'expense' && !t.paid).reduce((s, t) => s + (FinApp.toAmount ? FinApp.toAmount(t.amount) : (Number(t.amount) || 0)), 0);
       const future = (acc.kind === 'credit' || acc.kind === 'loan')
-        ? state.transactions.filter((t) => t.accountId === acc.id && t.type === 'expense' && t.date && t.date.slice(0, 7) >= state.currentMonth).reduce((s, t) => s + (Number(t.amount) || 0), 0)
+        ? state.transactions.filter((t) => t.accountId === acc.id && t.type === 'expense' && !t.paid && t.date && t.date.slice(0, 7) >= state.currentMonth).reduce((s, t) => s + (FinApp.toAmount ? FinApp.toAmount(t.amount) : (Number(t.amount) || 0)), 0)
         : 0;
       return { acc, inc, exp, open, future };
     });
@@ -866,7 +869,7 @@
         <header class="pr-header">
           <div class="pr-brand">
             <img src="./icons/logo-banner.png" alt="JR Finance" class="pr-logo" />
-            <div><div class="pr-title">Relatório Executivo</div><div class="pr-sub">Referência: <strong style="text-transform:capitalize">${esc(d.monthLabel)}</strong></div></div>
+            <div><div class="pr-title">Relatório Executivo</div><div class="pr-sub">Referência: <strong>${esc(d.monthLabelCap)}</strong></div></div>
           </div>
           <div class="pr-meta">${d.userName ? `<div><strong>${esc(d.userName)}</strong></div>` : ''}${d.userEmail ? `<div class="pr-muted">${esc(d.userEmail)}</div>` : ''}<div class="pr-muted">Emitido em ${d.today}</div></div>
         </header>

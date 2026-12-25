@@ -20,10 +20,12 @@
     return first.charAt(0).toUpperCase() + first.slice(1);
   }
 
-  function personalizeText(template, rawName, greeting) {
+  function personalizeText(template, rawName, greeting, refDate) {
     let text = String(template || '');
     const firstName = extractFirstName(rawName);
-    const nowMonth = PT_MONTHS[new Date().getMonth()] || '';
+    const dt = refDate ? new Date(refDate) : new Date();
+    const safeDt = Number.isNaN(dt.getTime()) ? new Date() : dt;
+    const nowMonth = PT_MONTHS[safeDt.getMonth()] || '';
     const greet = String(greeting || 'Olá').trim() || 'Olá';
 
     if (firstName) {
@@ -87,13 +89,29 @@
     }
   }
 
+  function bytesEqual(a, b) {
+    if (!a || !b || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (a[i] !== b[i]) return false;
+    }
+    return true;
+  }
+
   async function saveSubscriptionToCloud(sub) {
     const session = await FinApp.cloud.ensureValidSession();
     if (!session || !session.access_token || !session.user) {
       throw new Error('Entre na sua conta antes de ativar as notificações.');
     }
-    const p256dh = bufToBase64(sub.getKey('p256dh'));
-    const auth = bufToBase64(sub.getKey('auth'));
+    const rawP256 = sub.getKey ? sub.getKey('p256dh') : null;
+    const rawAuth = sub.getKey ? sub.getKey('auth') : null;
+    if (!rawP256 || !rawAuth) {
+      throw new Error('Chaves de push indisponíveis neste navegador. Tente reativar as notificações.');
+    }
+    const p256dh = bufToBase64(rawP256);
+    const auth = bufToBase64(rawAuth);
+    if (!p256dh || !auth) {
+      throw new Error('Inscrição de notificação inválida.');
+    }
     const res = await fetch(`${SUPABASE_URL}/rest/v1/push_subscriptions?on_conflict=endpoint`, {
       method: 'POST',
       headers: {
@@ -112,7 +130,9 @@
     });
     if (!res.ok) {
       const txt = await res.text().catch(() => '');
-      throw new Error(txt || 'Falha ao salvar inscrição no servidor.');
+      const err = new Error(txt || 'Falha ao salvar inscrição no servidor.');
+      err.status = res.status;
+      throw err;
     }
   }
 
@@ -140,14 +160,40 @@
       throw new Error('Permissão negada. Ative as notificações nas configurações do celular.');
     }
     const reg = await navigator.serviceWorker.ready;
+    const expectedKey = urlBase64ToUint8Array(VAPID_PUBLIC_KEY);
     let sub = await reg.pushManager.getSubscription();
+
+    // Re-subscribe if VAPID public key was rotated
+    if (sub && sub.options && sub.options.applicationServerKey) {
+      const curKey = new Uint8Array(sub.options.applicationServerKey);
+      if (!bytesEqual(curKey, expectedKey)) {
+        await sub.unsubscribe().catch(() => {});
+        sub = null;
+      }
+    }
+
     if (!sub) {
       sub = await reg.pushManager.subscribe({
         userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY)
+        applicationServerKey: expectedKey
       });
     }
-    await saveSubscriptionToCloud(sub);
+    try {
+      await saveSubscriptionToCloud(sub);
+    } catch (err) {
+      // If another user previously logged in on this device without unsubscribing,
+      // the old endpoint belongs to them under RLS (401/403). Rotate to a fresh subscription!
+      if (err && (err.status === 401 || err.status === 403 || String(err.message || '').includes('42501'))) {
+        await sub.unsubscribe().catch(() => {});
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: expectedKey
+        });
+        await saveSubscriptionToCloud(sub);
+      } else {
+        throw err;
+      }
+    }
     return sub;
   }
 
