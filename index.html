@@ -240,14 +240,19 @@
           </div>
         </div>
 
-        <div class="field">
+        <div class="field" id="auth-email-field">
           <label for="auth-email">E-mail</label>
           <input id="auth-email" type="email" autocomplete="email" required placeholder="seu@email.com" />
         </div>
 
         <div class="field" id="auth-password-field">
-          <label for="auth-password">Senha</label>
+          <label for="auth-password" id="auth-password-label">Senha</label>
           <input id="auth-password" type="password" autocomplete="current-password" minlength="6" placeholder="Mínimo 6 caracteres" />
+        </div>
+
+        <div class="field" id="auth-password-confirm-field" hidden>
+          <label for="auth-password-confirm">Confirmar nova senha</label>
+          <input id="auth-password-confirm" type="password" autocomplete="new-password" minlength="6" placeholder="Repita a nova senha" />
         </div>
 
         <div class="auth-msg error" id="auth-error" hidden></div>
@@ -277,7 +282,8 @@
   </div>
   <script>
     try {
-      if (localStorage.getItem('financas_azul_auth_session_v1') || localStorage.getItem('financas_azul_offline_mode_v1') === '1') {
+      var isAuthRedirect = /type=recovery|error=/i.test(window.location.hash || '');
+      if (!isAuthRedirect && (localStorage.getItem('financas_azul_auth_session_v1') || localStorage.getItem('financas_azul_offline_mode_v1') === '1')) {
         var sp = document.getElementById('welcome-splash');
         var sg = document.getElementById('welcome-splash-greeting');
         var cp = JSON.parse(localStorage.getItem('jr_finance_cached_profile_v1') || 'null');

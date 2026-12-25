@@ -1682,6 +1682,7 @@
      ====================================================================== */
   const OFFLINE_PREF_KEY = 'financas_azul_offline_mode_v1';
   let authMode = 'login';
+  let pendingRecoveryToken = null;
 
   function showAuthScreen(mode) {
     authMode = mode || 'login';
@@ -1800,8 +1801,12 @@
       t.classList.toggle('active', t.dataset.authMode === authMode);
     });
     const nameField = document.getElementById('auth-name-field');
+    const emailField = document.getElementById('auth-email-field');
     const passField = document.getElementById('auth-password-field');
+    const passLabel = document.getElementById('auth-password-label');
     const passInp = document.getElementById('auth-password');
+    const passConfirmField = document.getElementById('auth-password-confirm-field');
+    const passConfirmInp = document.getElementById('auth-password-confirm');
     const emailInp = document.getElementById('auth-email');
     const submitBtn = document.getElementById('auth-submit-btn');
     const forgotBtn = document.getElementById('auth-forgot-btn');
@@ -1815,20 +1820,46 @@
 
     if (authMode === 'login') {
       if (nameField) nameField.hidden = true;
+      if (emailField) emailField.hidden = false;
+      if (emailInp) emailInp.required = true;
       if (passField) passField.hidden = false;
+      if (passLabel) passLabel.textContent = 'Senha';
       if (passInp) { passInp.required = true; passInp.autocomplete = 'current-password'; }
+      if (passConfirmField) passConfirmField.hidden = true;
+      if (passConfirmInp) { passConfirmInp.required = false; passConfirmInp.value = ''; }
       if (submitBtn) submitBtn.textContent = 'Entrar';
       if (forgotBtn) forgotBtn.hidden = false;
     } else if (authMode === 'signup') {
       if (nameField) nameField.hidden = false;
+      if (emailField) emailField.hidden = false;
+      if (emailInp) emailInp.required = true;
       if (passField) passField.hidden = false;
+      if (passLabel) passLabel.textContent = 'Senha';
       if (passInp) { passInp.required = true; passInp.autocomplete = 'new-password'; }
+      if (passConfirmField) passConfirmField.hidden = true;
+      if (passConfirmInp) { passConfirmInp.required = false; passConfirmInp.value = ''; }
       if (submitBtn) submitBtn.textContent = 'Criar minha conta';
+      if (forgotBtn) forgotBtn.hidden = true;
+    } else if (authMode === 'update-password') {
+      if (nameField) nameField.hidden = true;
+      if (emailField) emailField.hidden = true;
+      if (emailInp) emailInp.required = false;
+      if (passField) passField.hidden = false;
+      if (passLabel) passLabel.textContent = 'Nova senha';
+      if (passInp) { passInp.required = true; passInp.autocomplete = 'new-password'; passInp.value = ''; }
+      if (passConfirmField) passConfirmField.hidden = false;
+      if (passConfirmInp) { passConfirmInp.required = true; passConfirmInp.value = ''; }
+      if (submitBtn) submitBtn.textContent = 'Salvar nova senha';
       if (forgotBtn) forgotBtn.hidden = true;
     } else {
       if (nameField) nameField.hidden = true;
+      if (emailField) emailField.hidden = false;
+      if (emailInp) emailInp.required = true;
       if (passField) passField.hidden = true;
+      if (passLabel) passLabel.textContent = 'Senha';
       if (passInp) passInp.required = false;
+      if (passConfirmField) passConfirmField.hidden = true;
+      if (passConfirmInp) { passConfirmInp.required = false; passConfirmInp.value = ''; }
       if (submitBtn) submitBtn.textContent = 'Enviar link de recuperação';
       if (forgotBtn) forgotBtn.hidden = true;
     }
@@ -2063,6 +2094,7 @@
 
     document.querySelectorAll('.auth-tab').forEach((tab) => {
       tab.addEventListener('click', () => {
+        pendingRecoveryToken = null;
         authMode = tab.dataset.authMode;
         updateAuthUI();
       });
@@ -2115,6 +2147,7 @@
       const password = document.getElementById('auth-password').value;
       const submitBtn = document.getElementById('auth-submit-btn');
       const prevTxt = submitBtn.textContent;
+      const modeAtSubmit = authMode;
       submitBtn.disabled = true;
       submitBtn.textContent = 'Aguarde...';
 
@@ -2145,6 +2178,25 @@
             showWelcomeSplash();
             showToast('Conta criada e conectada!');
           }
+        } else if (authMode === 'update-password') {
+          const confirmPass = (document.getElementById('auth-password-confirm') && document.getElementById('auth-password-confirm').value) || '';
+          if (password.length < 6) {
+            throw new Error('A senha precisa ter pelo menos 6 caracteres.');
+          }
+          if (password !== confirmPass) {
+            throw new Error('As duas senhas não coincidem.');
+          }
+          const updated = await FinApp.cloud.updatePassword(password, pendingRecoveryToken);
+          pendingRecoveryToken = null;
+          const passEl = document.getElementById('auth-password');
+          const confEl = document.getElementById('auth-password-confirm');
+          const emailEl = document.getElementById('auth-email');
+          if (passEl) passEl.value = '';
+          if (confEl) confEl.value = '';
+          if (emailEl && updated && updated.email) emailEl.value = updated.email;
+          authMode = 'login';
+          updateAuthUI();
+          showAuthMsg('success', 'Senha redefinida com sucesso! Agora entre com sua nova senha.');
         } else {
           await FinApp.cloud.resetPassword(email);
           showAuthMsg('success', 'Se este e-mail tiver cadastro, enviamos um link para redefinir sua senha.');
@@ -2153,7 +2205,7 @@
         showAuthMsg('error', (err && err.message) || 'Erro ao autenticar.');
       } finally {
         submitBtn.disabled = false;
-        submitBtn.textContent = prevTxt;
+        if (authMode === modeAtSubmit) submitBtn.textContent = prevTxt;
       }
     });
   }
@@ -2951,7 +3003,7 @@
     }
   }
 
-  const APP_VERSION = '68';
+  const APP_VERSION = '69';
   const SEEN_VERSION_KEY = 'jr_finance_seen_version';
   let splashStartedAt = 0;
   let splashTimer = null;
@@ -3917,6 +3969,32 @@
     lockViewportZoom();
     registerSW();
 
+    // Handle Supabase email links (#access_token=...&type=recovery / signup / error) BEFORE auto-login
+    const authRedirect = FinApp.cloud && FinApp.cloud.consumeAuthHash
+      ? FinApp.cloud.consumeAuthHash()
+      : null;
+
+    if (authRedirect && authRedirect.type === 'recovery') {
+      pendingRecoveryToken = authRedirect.access_token;
+      await reloadData();
+      render();
+      hideWelcomeSplashImmediate();
+      showAuthScreen('update-password');
+      showAuthMsg('success', 'Link validado! Defina sua nova senha abaixo.');
+      notifyIfUpdated();
+      return;
+    }
+
+    if (authRedirect && authRedirect.type === 'error') {
+      await reloadData();
+      render();
+      hideWelcomeSplashImmediate();
+      showAuthScreen('reset');
+      showAuthMsg('error', authRedirect.error);
+      notifyIfUpdated();
+      return;
+    }
+
     let offlinePref = false;
     try { offlinePref = localStorage.getItem(OFFLINE_PREF_KEY) === '1'; } catch (_) {}
 
@@ -3932,7 +4010,7 @@
       setupAutoPushSubscription();
       updateWelcomeSplashName();
       finishWelcomeSplash(4600);
-    } else if (offlinePref) {
+    } else if (offlinePref && !(authRedirect && authRedirect.type === 'signup')) {
       state.offlineMode = true;
       await reloadData();
       render();
@@ -3943,6 +4021,9 @@
       render();
       hideWelcomeSplashImmediate();
       showAuthScreen('login');
+      if (authRedirect && authRedirect.type === 'signup') {
+        showAuthMsg('success', 'E-mail confirmado com sucesso! Agora entre na sua conta.');
+      }
     }
 
     notifyIfUpdated();

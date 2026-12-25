@@ -17,6 +17,8 @@
     if (m.includes('email not confirmed')) return 'Confirme seu e-mail pelo link que enviamos antes de entrar.';
     if (m.includes('user already registered') || m.includes('already been registered')) return 'Este e-mail já está cadastrado. Toque em Entrar.';
     if (m.includes('password should be at least')) return 'A senha precisa ter pelo menos 6 caracteres.';
+    if (m.includes('new password should be different') || m.includes('same password')) return 'A nova senha precisa ser diferente da senha anterior.';
+    if (m.includes('otp_expired') || m.includes('invalid or has expired') || m.includes('access_denied')) return 'Este link expirou ou já foi usado. Solicite um novo link de recuperação.';
     if (m.includes('unable to validate email') || m.includes('invalid format')) return 'Digite um e-mail válido.';
     if (m.includes('rate limit') || m.includes('too many requests')) return 'Muitas tentativas seguidas. Aguarde alguns instantes e tente de novo.';
     if (m.includes('failed to fetch') || m.includes('networkerror')) return 'Sem conexão com a internet no momento.';
@@ -103,14 +105,14 @@
     }
   }
 
-  async function authRequest(path, body, token) {
+  async function authRequest(path, body, token, method) {
     const headers = {
       apikey: SUPABASE_PUBLISHABLE_KEY,
       'Content-Type': 'application/json'
     };
     if (token) headers.Authorization = `Bearer ${token}`;
     const res = await fetchWithTimeout(`${SUPABASE_URL}/auth/v1${path}`, {
-      method: 'POST',
+      method: method || 'POST',
       headers,
       body: body ? JSON.stringify(body) : undefined
     }, 15000);
@@ -212,6 +214,47 @@
       gotrue_meta_security: {},
       redirect_to: redirectTo
     });
+  }
+
+  function consumeAuthHash() {
+    try {
+      const rawHash = window.location.hash || '';
+      if (!rawHash || rawHash.length < 2) return null;
+      const params = new URLSearchParams(rawHash.slice(1));
+      const accessToken = params.get('access_token') || '';
+      const refreshToken = params.get('refresh_token') || '';
+      const type = (params.get('type') || '').toLowerCase();
+      const errCode = params.get('error_code') || params.get('error') || '';
+      const errDesc = params.get('error_description') || '';
+      if (!accessToken && !errCode && !errDesc) return null;
+
+      // Immediately remove tokens/errors from browser URL & history
+      try {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      } catch (_) {}
+
+      if (errCode || errDesc) {
+        return { type: 'error', error: translateError(errDesc || errCode) };
+      }
+      if (type === 'recovery' && accessToken) {
+        return { type: 'recovery', access_token: accessToken, refresh_token: refreshToken };
+      }
+      if ((type === 'signup' || type === 'email_change') && accessToken) {
+        return { type, access_token: accessToken };
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function updatePassword(newPassword, accessToken) {
+    const pass = String(newPassword || '');
+    if (pass.length < 6) throw new Error('A senha precisa ter pelo menos 6 caracteres.');
+    if (!accessToken) throw new Error('Link de recuperação inválido ou expirado. Solicite um novo link.');
+    const json = await authRequest('/user', { password: pass }, accessToken, 'PUT');
+    if (json && json.email) setLastEmail(String(json.email).trim().toLowerCase());
+    return json;
   }
 
   async function signOut() {
@@ -334,6 +377,8 @@
     signIn,
     signUp,
     resetPassword,
+    consumeAuthHash,
+    updatePassword,
     signOut,
     fetchAllRecords,
     upsertRecords,
