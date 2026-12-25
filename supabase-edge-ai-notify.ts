@@ -217,7 +217,18 @@ Deno.serve(async (req) => {
 
       const candidateAlerts: Array<{ kind: string; title: string; body: string; prompt: string }> = [];
 
-      if (dueToday.length && !alreadySent.has(`${userId}|due-today`)) {
+      if (dueToday.length && dueTomorrow.length && !alreadySent.has(`${userId}|due-combo`) && !alreadySent.has(`${userId}|due-today`)) {
+        const sumToday = dueToday.reduce((s, t) => s + (Number(t.amount) || 0), 0);
+        const sumTom = dueTomorrow.reduce((s, t) => s + (Number(t.amount) || 0), 0);
+        const listToday = summarizeItems(dueToday);
+        const listTom = summarizeItems(dueTomorrow);
+        candidateAlerts.push({
+          kind: 'due-combo',
+          title: `${prefix}lembretes de hoje e amanhã`,
+          body: `Hoje (${today.br}): ${listToday} (${brl(sumToday)}). Amanhã (${tomorrow.br}): ${listTom} (${brl(sumTom)}). Já deixa tudo no radar!`,
+          prompt: `Crie UMA notificação push curta, humana, calorosa e super clara em português do Brasil (retorne JSON {"title":"...","body":"..."}). Nome: "${firstName || 'sem nome'}". Fatos: HOJE (${today.br}) vence ${listToday} (${brl(sumToday)}) E AMANHÃ (${tomorrow.br}) vence ${listTom} (${brl(sumTom)}). Junte os dois em UMA mensagem organizada e acolhedora. Título até 48 chars (com o nome se houver), corpo até 160 chars.`
+        });
+      } else if (dueToday.length && !alreadySent.has(`${userId}|due-today`) && !alreadySent.has(`${userId}|due-combo`)) {
         const sum = dueToday.reduce((s, t) => s + (Number(t.amount) || 0), 0);
         const listTxt = summarizeItems(dueToday);
         candidateAlerts.push({

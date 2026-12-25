@@ -2566,7 +2566,7 @@
     }
   }
 
-  const APP_VERSION = '57';
+  const APP_VERSION = '58';
   const SEEN_VERSION_KEY = 'jr_finance_seen_version';
   let splashStartedAt = 0;
   let splashTimer = null;
@@ -3214,8 +3214,8 @@
     navigator.serviceWorker.addEventListener('message', (event) => {
       if (event.data && event.data.type === 'SW_UPDATED' && hadController) {
         showUpdateBanner(
-          `Nova atualização disponível (v${event.data.version || APP_VERSION})`,
-          'Toque em Atualizar para carregar a versão mais recente.',
+          'Nova atualização disponível',
+          'Toque em Atualizar para conferir as novidades.',
           'Atualizar',
           () => window.location.reload()
         );
@@ -3265,8 +3265,8 @@
       if (justUpdated || (seen && seen !== APP_VERSION)) {
         localStorage.removeItem('jr_finance_just_updated');
         showUpdateBanner(
-          `JR Finance atualizado (v${APP_VERSION})!`,
-          'Você já está usando a versão mais recente do aplicativo.',
+          'JR Finance atualizado!',
+          'Você já está usando a versão mais recente.',
           'OK',
           (b) => { b.hidden = true; }
         );
