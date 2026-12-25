@@ -1807,6 +1807,22 @@
       });
     });
 
+    const sexSeg = document.getElementById('auth-sex-seg');
+    const sexInput = document.getElementById('auth-sex');
+    if (sexSeg && sexInput) {
+      sexSeg.querySelectorAll('.auth-sex-opt').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const val = btn.dataset.sex || 'F';
+          sexInput.value = val;
+          sexSeg.querySelectorAll('.auth-sex-opt').forEach((b) => {
+            const on = b === btn;
+            b.classList.toggle('active', on);
+            b.setAttribute('aria-checked', on ? 'true' : 'false');
+          });
+        });
+      });
+    }
+
     document.getElementById('auth-forgot-btn').addEventListener('click', () => {
       authMode = 'reset';
       updateAuthUI();
@@ -2550,7 +2566,7 @@
     }
   }
 
-  const APP_VERSION = '54';
+  const APP_VERSION = '57';
   const SEEN_VERSION_KEY = 'jr_finance_seen_version';
   let splashStartedAt = 0;
   let splashTimer = null;

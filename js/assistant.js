@@ -368,7 +368,7 @@
       if (!session || !session.access_token) return { error: 'Entre na sua conta para usar a IA ao vivo.' };
       const snap = buildFinancialSnapshot(state);
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 16000);
+      const timer = setTimeout(() => ctrl.abort(), 26000);
       const res = await fetch(`${SUPABASE_URL}/functions/v1/jr-ai`, {
         method: 'POST',
         headers: {
@@ -477,14 +477,14 @@
       const remote = await tryRemoteAI(clean, state, history);
       const statusEl = document.getElementById('ai-status-line');
       if (remote && remote.live) {
-        if (statusEl) statusEl.textContent = `JR Consultor · IA ao vivo (${remote.model || 'Gemini'})`;
+        if (statusEl) statusEl.textContent = 'JR Consultor · Online';
         history.push({ role: 'ai', text: remote.text });
         activeChips = [];
         renderChips();
       } else {
         const local = buildLocalReply(clean, state, ctx);
         if (statusEl) {
-          const reason = remote && remote.error ? ` (${remote.error.slice(0, 60)})` : '';
+          const reason = remote && remote.error ? ` (${remote.error.slice(0, 120)})` : '';
           statusEl.textContent = `Modo offline${reason}`;
         }
         history.push({ role: 'ai', text: local.text });

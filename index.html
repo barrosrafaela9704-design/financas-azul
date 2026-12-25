@@ -215,7 +215,7 @@
         </div>
         <div class="auth-gold-rule" aria-hidden="true"></div>
         <h1 class="sr-only">JR Finance</h1>
-        <p>Gestão financeira pessoal, cartões e patrimônio.</p>
+        <p>Clareza financeira para o seu patrimônio.</p>
       </div>
 
       <div class="auth-tabs">
@@ -224,18 +224,19 @@
       </div>
 
       <form class="form-stack" id="auth-form">
-        <div id="auth-name-field" class="field-row" hidden>
+        <div id="auth-name-field" class="auth-signup-group" hidden>
           <div class="field">
-            <label for="auth-sex">Sexo</label>
-            <select id="auth-sex">
-              <option value="F">Feminino</option>
-              <option value="M">Masculino</option>
-              <option value="O">Prefiro não informar</option>
-            </select>
+            <label for="auth-name">Nome completo</label>
+            <input id="auth-name" type="text" autocomplete="name" placeholder="Seu nome" />
           </div>
           <div class="field">
-            <label for="auth-name">Seu nome</label>
-            <input id="auth-name" type="text" autocomplete="name" placeholder="Seu nome" />
+            <span class="field-kicker">Perfil</span>
+            <input id="auth-sex" type="hidden" value="F" />
+            <div class="auth-sex-seg" id="auth-sex-seg" role="radiogroup" aria-label="Sexo">
+              <button type="button" class="auth-sex-opt active" data-sex="F" role="radio" aria-checked="true">Feminino</button>
+              <button type="button" class="auth-sex-opt" data-sex="M" role="radio" aria-checked="false">Masculino</button>
+              <button type="button" class="auth-sex-opt" data-sex="O" role="radio" aria-checked="false">Outro</button>
+            </div>
           </div>
         </div>
 
@@ -258,7 +259,7 @@
       </form>
 
       <div class="auth-divider"><span>ou</span></div>
-      <button type="button" class="btn btn-secondary btn-block" id="auth-offline-btn">Continuar só neste aparelho (sem conta)</button>
+      <button type="button" class="auth-ghost-link" id="auth-offline-btn">Continuar sem conta neste aparelho</button>
     </div>
   </div>
 

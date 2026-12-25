@@ -2250,7 +2250,7 @@ button {
   position: fixed;
   inset: 0;
   z-index: 80;
-  background: linear-gradient(160deg, #0F2544 0%, #1B3B6F 55%, #163052 100%);
+  background: #0B2A4A;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2265,10 +2265,87 @@ button {
   background: #FFFFFF;
   border-radius: 26px;
   padding: 26px 22px 22px;
-  box-shadow: 0 28px 60px rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(226, 184, 87, 0.28);
+  box-shadow:
+    0 28px 64px rgba(4, 15, 28, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+.auth-signup-group {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.auth-signup-group[hidden] {
+  display: none;
+}
+.field-kicker {
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #6B7C93;
+  margin-bottom: 6px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.auth-sex-seg {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 3px;
+  padding: 3px;
+  border-radius: 12px;
+  background: rgba(11, 42, 74, 0.025);
+  border: 1px solid rgba(11, 42, 74, 0.07);
+}
+.auth-sex-opt {
+  padding: 8px 4px;
+  border-radius: 9px;
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: #64748B;
+  background: transparent;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+.auth-sex-opt.active {
+  background: #FFFFFF;
+  color: #0B2A4A;
+  font-weight: 600;
+  border-color: rgba(201, 151, 0, 0.34);
+  box-shadow: 0 2px 8px rgba(11, 42, 74, 0.06);
+}
+.auth-sex-opt:active {
+  transform: scale(0.97);
+}
+.auth-ghost-link {
+  width: 100%;
+  padding: 8px 6px;
+  background: transparent;
+  border: none;
+  color: #6B7C93;
+  font-size: 0.78rem;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  text-align: center;
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+.auth-ghost-link:hover,
+.auth-ghost-link:active {
+  color: #0B2A4A;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+#auth-submit-btn {
+  background: linear-gradient(135deg, #0E345C 0%, #071E36 100%);
+  color: #F3D98C;
+  border: 1px solid rgba(232, 196, 104, 0.4);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  box-shadow: 0 8px 20px rgba(7, 30, 54, 0.24);
 }
 
 .auth-brand {
