@@ -1733,28 +1733,49 @@
     const isSameUser = prevUid === session.user.id;
     const cameFromLocalOnly = !prevUid && localSnap.transactions.length > 0;
 
+    // Switching accounts: discard any leftover pending queue from the previous user
+    if (!isSameUser && prevUid && FinApp.db.clearPendingSync) {
+      FinApp.db.clearPendingSync();
+    }
+
+    // Flush any unsynced local edits BEFORE pulling cloud state so updates/reloads never lose data!
+    if (isSameUser && FinApp.db.flushPendingSync) {
+      await FinApp.db.flushPendingSync();
+      if (FinApp.db.hasPendingSync && FinApp.db.hasPendingSync()) {
+        return false;
+      }
+    }
+
     try {
       const cloudData = await FinApp.cloud.fetchAllRecords();
-      // Never overwrite fresh edits the user made while background sync was in flight
-      if (isBg && FinApp.db.getLocalWriteCounter && FinApp.db.getLocalWriteCounter() !== writeStart) {
+      // Never overwrite fresh edits the user made while sync was in flight
+      if (
+        (FinApp.db.getLocalWriteCounter && FinApp.db.getLocalWriteCounter() !== writeStart) ||
+        (isSameUser && FinApp.db.hasPendingSync && FinApp.db.hasPendingSync())
+      ) {
         return false;
       }
       const cloudHasTx = cloudData.transactions.length > 0;
+      const cloudDefaultsSeeded = (cloudData.settings || []).some(
+        (s) => s && s.id === 'defaults-seeded' && s.value === true
+      );
 
       if (cameFromLocalOnly && !cloudHasTx) {
         state.pendingLocalMigration = localSnap;
         FinApp.cloud.setLastUserId(session.user.id);
-      } else if (!cloudHasTx && !cloudData.categories.length && !cloudData.accounts.length) {
+      } else if (!cloudHasTx && !cloudData.categories.length && !cloudData.accounts.length && !cloudDefaultsSeeded) {
+        const seededFlag = { id: 'defaults-seeded', value: true };
         await FinApp.db.replaceLocalAll({
           transactions: [],
           categories: FinApp.DEFAULT_CATEGORIES,
           accounts: FinApp.DEFAULT_ACCOUNTS,
           recurring: [],
-          settings: []
+          settings: [seededFlag]
         });
         await Promise.all([
           FinApp.cloud.upsertRecords('categories', FinApp.DEFAULT_CATEGORIES),
-          FinApp.cloud.upsertRecords('accounts', FinApp.DEFAULT_ACCOUNTS)
+          FinApp.cloud.upsertRecords('accounts', FinApp.DEFAULT_ACCOUNTS),
+          FinApp.cloud.upsertRecords('settings', [seededFlag])
         ]);
         state.pendingLocalMigration = null;
         FinApp.cloud.setLastUserId(session.user.id);
@@ -1763,11 +1784,9 @@
           await FinApp.db.clearAllLocal();
         }
         await FinApp.db.replaceLocalAll(cloudData);
-        if (!cloudData.categories.length) {
-          await FinApp.db.putMany('categories', FinApp.DEFAULT_CATEGORIES);
-        }
-        if (!cloudData.accounts.length) {
-          await FinApp.db.putMany('accounts', FinApp.DEFAULT_ACCOUNTS);
+        // Preserve user's exact bank/card & category setup — never resurrect deleted defaults!
+        if (!cloudDefaultsSeeded && (cloudHasTx || cloudData.accounts.length > 0 || cloudData.categories.length > 0)) {
+          await FinApp.db.putLocal('settings', { id: 'defaults-seeded', value: true });
         }
         state.pendingLocalMigration = null;
         FinApp.cloud.setLastUserId(session.user.id);
@@ -2182,6 +2201,7 @@
             : `Remover "${acc.name}" da lista de contas e cartões?`;
           if (!confirm(msg)) return;
           await FinApp.db.remove('accounts', acc.id);
+          await FinApp.db.putSetting('defaults-seeded', true);
           if (state.filters.accountId === acc.id) state.filters.accountId = 'all';
           delete state.selectedCardMonths[acc.id];
           await reloadData();
@@ -2276,8 +2296,21 @@
       } else if (action === 'sync-now') {
         if (!state.user) return;
         try {
+          const writeStart = FinApp.db.getLocalWriteCounter ? FinApp.db.getLocalWriteCounter() : 0;
+          if (FinApp.db.flushPendingSync) await FinApp.db.flushPendingSync();
+          if (FinApp.db.hasPendingSync && FinApp.db.hasPendingSync()) {
+            showToast('Algumas alterações ainda aguardam conexão. Mantendo seus dados locais seguros.');
+            return;
+          }
           const cloudData = await FinApp.cloud.fetchAllRecords();
+          if (FinApp.db.getLocalWriteCounter && FinApp.db.getLocalWriteCounter() !== writeStart) {
+            showToast('Você fez uma alteração agora — sincronização adiada para não perdê-la.');
+            return;
+          }
           await FinApp.db.replaceLocalAll(cloudData);
+          if (cloudData.accounts.length > 0 || cloudData.categories.length > 0 || cloudData.transactions.length > 0) {
+            await FinApp.db.putLocal('settings', { id: 'defaults-seeded', value: true });
+          }
           await reloadData();
           render();
           showToast('Dados sincronizados com a nuvem!');
@@ -2321,6 +2354,7 @@
         updateNotifBadge();
         try { localStorage.removeItem('jr_finance_cached_profile_v1'); } catch (_) {}
         FinApp.cloud.setLastUserId('');
+        if (FinApp.db.clearPendingSync) FinApp.db.clearPendingSync();
         await FinApp.db.clearAllLocal();
         await FinApp.db.init();
         await reloadData();
@@ -2613,7 +2647,7 @@
     }
   }
 
-  const APP_VERSION = '59';
+  const APP_VERSION = '60';
   const SEEN_VERSION_KEY = 'jr_finance_seen_version';
   let splashStartedAt = 0;
   let splashTimer = null;
@@ -3216,8 +3250,17 @@
         }
         if (state.user && FinApp.cloud) {
           await FinApp.cloud.ensureValidSession().catch(() => {});
-          const cloudData = await FinApp.cloud.fetchAllRecords();
-          await FinApp.db.replaceLocalAll(cloudData);
+          const writeStart = FinApp.db.getLocalWriteCounter ? FinApp.db.getLocalWriteCounter() : 0;
+          if (FinApp.db.flushPendingSync) await FinApp.db.flushPendingSync();
+          if (!FinApp.db.hasPendingSync || !FinApp.db.hasPendingSync()) {
+            const cloudData = await FinApp.cloud.fetchAllRecords();
+            if (!FinApp.db.getLocalWriteCounter || FinApp.db.getLocalWriteCounter() === writeStart) {
+              await FinApp.db.replaceLocalAll(cloudData);
+              if (cloudData.accounts.length > 0 || cloudData.categories.length > 0 || cloudData.transactions.length > 0) {
+                await FinApp.db.putLocal('settings', { id: 'defaults-seeded', value: true });
+              }
+            }
+          }
           loadNotifications();
         }
         await reloadData();

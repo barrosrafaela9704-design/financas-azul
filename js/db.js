@@ -6,6 +6,8 @@
   const STORES = ['transactions', 'categories', 'accounts', 'recurring', 'settings'];
   const FALLBACK_KEY = 'financas_azul_fallback_v1';
   const RECURRING_LS_KEY = 'financas_azul_recurring_sidecar_v1';
+  const PENDING_SYNC_KEY = 'jr_finance_pending_sync_v1';
+  const PENDING_SEQ_KEY = 'jr_finance_pending_seq_v1';
 
   let dbInstance = null;
   let useFallback = false;
@@ -13,6 +15,69 @@
   let cloudSyncEnabled = false;
   let onCloudError = null;
   let localWriteCounter = 0;
+  let pendingSeq = 0;
+  let flushPromise = null;
+
+  try {
+    pendingSeq = Number(localStorage.getItem(PENDING_SEQ_KEY) || 0) || 0;
+  } catch (_) {}
+
+  function nextSeq() {
+    pendingSeq += 1;
+    try { localStorage.setItem(PENDING_SEQ_KEY, String(pendingSeq)); } catch (_) {}
+    return pendingSeq;
+  }
+
+  function readPendingQueue() {
+    try {
+      const raw = localStorage.getItem(PENDING_SYNC_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed : [];
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  function writePendingQueue(list) {
+    try {
+      if (list && list.length) localStorage.setItem(PENDING_SYNC_KEY, JSON.stringify(list));
+      else localStorage.removeItem(PENDING_SYNC_KEY);
+    } catch (_) {}
+  }
+
+  function enqueuePendingOp(op) {
+    if (!cloudSyncEnabled || !FinApp.cloud) return null;
+    const seq = nextSeq();
+    const entry = { ...op, seq };
+    let queue = readPendingQueue();
+    if (entry.op === 'clear') {
+      queue = queue.filter((q) => q.store !== entry.store);
+    } else {
+      queue = queue.filter((q) => !(q.store === entry.store && q.id === entry.id));
+    }
+    queue.push(entry);
+    writePendingQueue(queue);
+    return seq;
+  }
+
+  function ackPendingOps(store, ids, seq) {
+    if (!seq) return;
+    const idSet = new Set(ids.map(String));
+    const queue = readPendingQueue().filter((q) => {
+      if (q.store !== store || !idSet.has(String(q.id))) return true;
+      return q.seq > seq;
+    });
+    writePendingQueue(queue);
+  }
+
+  function hasPendingSync() {
+    return readPendingQueue().length > 0;
+  }
+
+  function clearPendingSync() {
+    writePendingQueue([]);
+  }
 
   function setCloudSync(enabled, errorHandler) {
     cloudSyncEnabled = Boolean(enabled);
@@ -23,9 +88,62 @@
     if (onCloudError) onCloudError(err);
   }
 
-  function fireCloud(promise) {
+  function fireCloud(promise, ackStore, ackIds, seq) {
     if (!cloudSyncEnabled || !FinApp.cloud) return;
-    promise.catch((err) => notifyCloudError(err));
+    promise
+      .then(() => {
+        if (ackStore && ackIds && seq) ackPendingOps(ackStore, ackIds, seq);
+      })
+      .catch((err) => notifyCloudError(err));
+  }
+
+  async function flushPendingSync() {
+    if (!cloudSyncEnabled || !FinApp.cloud) return false;
+    if (flushPromise) return flushPromise;
+    flushPromise = (async () => {
+      const queue = readPendingQueue().slice().sort((a, b) => (a.seq || 0) - (b.seq || 0));
+      if (!queue.length) return true;
+      let i = 0;
+      while (i < queue.length) {
+        const cur = queue[i];
+        try {
+          if (cur.op === 'clear') {
+            await FinApp.cloud.clearStore(cur.store);
+            ackPendingOps(cur.store, ['__ALL__'], cur.seq);
+            i++;
+          } else if (cur.op === 'delete') {
+            await FinApp.cloud.deleteRecord(cur.store, cur.id);
+            ackPendingOps(cur.store, [cur.id], cur.seq);
+            i++;
+          } else if (cur.op === 'upsert') {
+            const batch = [cur];
+            while (
+              i + batch.length < queue.length &&
+              queue[i + batch.length].op === 'upsert' &&
+              queue[i + batch.length].store === cur.store
+            ) {
+              batch.push(queue[i + batch.length]);
+            }
+            const items = batch.map((b) => b.item).filter(Boolean);
+            await FinApp.cloud.upsertRecords(cur.store, items);
+            for (const b of batch) ackPendingOps(b.store, [b.id], b.seq);
+            i += batch.length;
+          } else {
+            ackPendingOps(cur.store, [cur.id], cur.seq);
+            i++;
+          }
+        } catch (_) {
+          // Stop on first network/auth error and keep remaining ops queued safely!
+          return false;
+        }
+      }
+      return !hasPendingSync();
+    })();
+    try {
+      return await flushPromise;
+    } finally {
+      flushPromise = null;
+    }
   }
 
   function readRecurringLS() {
@@ -123,18 +241,19 @@
       }
     }
 
-    const [categories, accounts] = await Promise.all([
+    const [categories, accounts, settings] = await Promise.all([
       getAll('categories'),
-      getAll('accounts')
+      getAll('accounts'),
+      getAll('settings')
     ]);
+    const defaultsSeeded = settings.some((s) => s && s.id === 'defaults-seeded' && s.value === true);
 
-    if (!categories.length) {
-      await putMany('categories', FinApp.DEFAULT_CATEGORIES);
-    } else {
-      // Safe non-destructive migration for updated category labels (Faxineira -> Serviços gerais, Internet separated from Plano de celular)
+    if (!categories.length && !defaultsSeeded) {
+      await putManyLocal('categories', FinApp.DEFAULT_CATEGORIES);
+    } else if (categories.length) {
+      // Safe non-destructive migration for existing category labels/icons ONLY
       const updates = [];
-      const hasInternet = categories.some((c) => c.id === 'cat-internet');
-      if (!hasInternet) {
+      if (!defaultsSeeded && !categories.some((c) => c.id === 'cat-internet')) {
         updates.push({ id: 'cat-internet', name: 'Internet', type: 'expense', color: '#2563EB', icon: '🌐' });
       }
       const cel = categories.find((c) => c.id === 'cat-celular');
@@ -145,7 +264,6 @@
       if (fax && (fax.name === 'Faxineira' || fax.name === 'Serviços Gerais')) {
         updates.push({ ...fax, name: 'Serviços gerais', icon: fax.icon || '🧹' });
       }
-      // Smart emoji upgrade for custom categories still using generic placeholders (📌, 🏷️, empty)
       for (const cat of categories) {
         if (!cat.icon || cat.icon === '📌' || cat.icon === '🏷️' || cat.icon === '•') {
           const suggested = FinApp.suggestCategoryIcon(cat.name, cat.icon);
@@ -155,15 +273,15 @@
         }
       }
       if (updates.length) {
-        await putMany('categories', updates);
+        await putManyLocal('categories', updates);
       }
     }
-    if (!accounts.length) {
-      await putMany('accounts', FinApp.DEFAULT_ACCOUNTS);
-    } else {
-      // Safely add any newly introduced default cards & keep logoKey mapped
-      const existingIds = new Set(accounts.map((a) => a.id));
-      const missing = FinApp.DEFAULT_ACCOUNTS.filter((a) => !existingIds.has(a.id));
+
+    if (!accounts.length && !defaultsSeeded) {
+      await putManyLocal('accounts', FinApp.DEFAULT_ACCOUNTS);
+    } else if (accounts.length) {
+      // IMPORTANT: NEVER resurrect deleted default banks/cards!
+      // Only ensure existing default accounts keep their logoKey mapped.
       const logoUpdates = accounts
         .filter((a) => !a.logoKey)
         .map((a) => {
@@ -171,10 +289,14 @@
           return def && def.logoKey ? { ...a, logoKey: def.logoKey } : null;
         })
         .filter(Boolean);
-      const toSave = [...missing, ...logoUpdates];
-      if (toSave.length) {
-        await putMany('accounts', toSave);
+      if (logoUpdates.length) {
+        await putManyLocal('accounts', logoUpdates);
       }
+    }
+
+    // Mark defaults as seeded once any data exists so future deletions stay deleted forever
+    if (!defaultsSeeded && (accounts.length > 0 || categories.length > 0)) {
+      await putLocal('settings', { id: 'defaults-seeded', value: true });
     }
   }
 
@@ -223,8 +345,9 @@
 
   function put(storeName, item) {
     localWriteCounter++;
+    const seq = enqueuePendingOp({ op: 'upsert', store: storeName, id: String(item.id), item });
     return putLocal(storeName, item).then((saved) => {
-      fireCloud(FinApp.cloud.upsertRecords(storeName, [item]));
+      fireCloud(FinApp.cloud.upsertRecords(storeName, [item]), storeName, [item.id], seq);
       return saved;
     });
   }
@@ -263,8 +386,15 @@
 
   function putMany(storeName, items) {
     localWriteCounter++;
+    if (!Array.isArray(items) || !items.length) return Promise.resolve();
+    const seqs = items.map((item) => ({
+      id: String(item.id),
+      seq: enqueuePendingOp({ op: 'upsert', store: storeName, id: String(item.id), item })
+    }));
+    const lastSeq = seqs.length ? seqs[seqs.length - 1].seq : null;
+    const ids = seqs.map((s) => s.id);
     return putManyLocal(storeName, items).then(() => {
-      fireCloud(FinApp.cloud.upsertRecords(storeName, items));
+      fireCloud(FinApp.cloud.upsertRecords(storeName, items), storeName, ids, lastSeq);
     });
   }
 
@@ -290,8 +420,10 @@
 
   function remove(storeName, id) {
     localWriteCounter++;
+    const strId = String(id);
+    const seq = enqueuePendingOp({ op: 'delete', store: storeName, id: strId });
     return removeLocal(storeName, id).then(() => {
-      fireCloud(FinApp.cloud.deleteRecord(storeName, id));
+      fireCloud(FinApp.cloud.deleteRecord(storeName, id), storeName, [strId], seq);
     });
   }
 
@@ -316,8 +448,9 @@
 
   function clear(storeName) {
     localWriteCounter++;
+    const seq = enqueuePendingOp({ op: 'clear', store: storeName, id: '__ALL__' });
     return clearLocal(storeName).then(() => {
-      fireCloud(FinApp.cloud.clearStore(storeName));
+      fireCloud(FinApp.cloud.clearStore(storeName), storeName, ['__ALL__'], seq);
     });
   }
 
@@ -436,6 +569,7 @@
         recurring,
         settings
       });
+      clearPendingSync();
     }
   }
 
@@ -443,6 +577,7 @@
     init,
     getAll,
     put,
+    putLocal,
     putMany,
     remove,
     clear,
@@ -451,6 +586,9 @@
     exportBackup,
     importBackup,
     setCloudSync,
+    flushPendingSync,
+    hasPendingSync,
+    clearPendingSync,
     snapshotLocal,
     replaceLocalAll,
     pushSnapshotToCloud,

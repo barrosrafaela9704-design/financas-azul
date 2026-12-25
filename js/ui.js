@@ -13,7 +13,9 @@
     for (const tx of transactions) {
       if (!tx.date || !tx.date.startsWith(monthKey)) continue;
       count++;
-      const val = Number(tx.amount) || 0;
+      const val = typeof tx.amount === 'number'
+        ? (Number.isFinite(tx.amount) ? tx.amount : 0)
+        : (FinApp.parseMoneyInput ? (FinApp.parseMoneyInput(tx.amount) || 0) : (Number(tx.amount) || 0));
       if (tx.type === 'income') {
         income += val;
         if (tx.categoryId === 'cat-salario') salary += val;
