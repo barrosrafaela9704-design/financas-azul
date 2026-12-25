@@ -127,8 +127,11 @@
         }
       ];
       state.investments = seeded;
-      // Save locally during boot so a second device never overwrites existing cloud investments before initial sync!
-      await FinApp.db.putLocal('settings', { id: 'investments-config', value: seeded });
+      // Save locally only inside an active session/offline mode so the unauthenticated login screen
+      // never pollutes IndexedDB and triggers false local-data migration prompts on first login!
+      if (state.user || state.offlineMode) {
+        await FinApp.db.putLocal('settings', { id: 'investments-config', value: seeded });
+      }
     } else {
       state.investments = investmentsRaw;
     }
@@ -1856,14 +1859,34 @@
     } catch (_) {}
   }
 
+  function isUntouchedDefaultInvestmentSeed(list) {
+    if (!Array.isArray(list) || list.length === 0) return true;
+    if (list.length !== 1) return false;
+    const inv = list[0];
+    if (!inv || typeof inv !== 'object') return true;
+    return (
+      inv.id === 'inv-reserva' &&
+      inv.name === 'Reserva de emergência' &&
+      (Number(inv.currentAmount) || 0) === 0 &&
+      (Number(inv.targetAmount) || 0) === 6000
+    );
+  }
+
   function snapshotHasMeaningfulLocalData(snap) {
     if (!snap) return false;
     if ((snap.transactions || []).length > 0) return true;
     if ((snap.recurring || []).length > 0) return true;
     const defaultAccIds = new Set((FinApp.DEFAULT_ACCOUNTS || []).map((a) => a.id));
     if ((snap.accounts || []).some((a) => a && !defaultAccIds.has(a.id))) return true;
-    if ((snap.settings || []).some((s) => s && (s.id === 'budgets-config' || s.id === 'investments-config' || s.id === 'reserve-config'))) {
-      return true;
+    for (const s of (snap.settings || [])) {
+      if (!s || !s.value) continue;
+      if (s.id === 'budgets-config' && typeof s.value === 'object') {
+        if (Object.values(s.value).some((v) => Number(v) > 0)) return true;
+      } else if (s.id === 'reserve-config' && typeof s.value === 'object') {
+        if ((Number(s.value.initialBalance) || 0) > 0 || (Number(s.value.targetAmount) || 0) > 0) return true;
+      } else if (s.id === 'investments-config' && Array.isArray(s.value)) {
+        if (!isUntouchedDefaultInvestmentSeed(s.value)) return true;
+      }
     }
     return false;
   }
@@ -2928,7 +2951,7 @@
     }
   }
 
-  const APP_VERSION = '66';
+  const APP_VERSION = '67';
   const SEEN_VERSION_KEY = 'jr_finance_seen_version';
   let splashStartedAt = 0;
   let splashTimer = null;
