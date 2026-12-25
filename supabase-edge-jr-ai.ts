@@ -1,8 +1,8 @@
-// Supabase Edge Function: jr-ai (Google Gemini ao vivo — rápido, fluido e humano!)
+// Supabase Edge Function: jr-ai (Google Gemini ao vivo — auto-detecta o modelo ativo mais rápido!)
 // No Supabase Dashboard: Edge Functions -> jr-ai -> Code (substitua tudo e clique em Deploy)
 //
 // Secret necessário em Edge Functions -> Secrets:
-//   GEMINI_API_KEY = sua chave do Google AI Studio (https://aistudio.google.com/apikey)
+//   GEMINI_API_KEY = sua chave do Google AI Studio
 
 import { createClient } from 'npm:@supabase/supabase-js@2.49.4';
 
@@ -12,14 +12,50 @@ const corsHeaders = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS'
 };
 
-async function callGemini(apiKey: string, model: string, payload: Record<string, unknown>, timeoutMs = 6500) {
+let cachedAutoModel = '';
+
+async function discoverFlashModels(apiKey: string): Promise<string[]> {
+  try {
+    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=100', {
+      headers: { 'x-goog-api-key': apiKey }
+    });
+    if (!res.ok) return [];
+    const data = await res.json().catch(() => ({}));
+    const list: Array<{ name?: string; supportedGenerationMethods?: string[] }> = data?.models || [];
+    const candidates = list
+      .filter((m) =>
+        m.name &&
+        Array.isArray(m.supportedGenerationMethods) &&
+        m.supportedGenerationMethods.includes('generateContent') &&
+        /flash/i.test(m.name) &&
+        !/image|audio|tts|embed|vision|live|exp|thinking|robotics|computer|learnlm|banana/i.test(m.name)
+      )
+      .map((m) => String(m.name).replace(/^models\//, ''));
+
+    // Prefer flash-lite / flash-latest / highest version number first
+    const score = (id: string) => {
+      let s = 0;
+      if (id === 'gemini-flash-lite-latest') s += 1000;
+      if (id === 'gemini-flash-latest') s += 950;
+      const ver = id.match(/(\d+(?:\.\d+)?)/);
+      if (ver) s += parseFloat(ver[1]) * 100;
+      if (id.includes('flash-lite')) s += 35;
+      else if (id.includes('flash')) s += 20;
+      if (id.includes('preview')) s -= 15;
+      return s;
+    };
+
+    return [...new Set(candidates)].sort((a, b) => score(b) - score(a)).slice(0, 5);
+  } catch (_) {
+    return [];
+  }
+}
+
+async function callGemini(apiKey: string, model: string, payload: Record<string, unknown>, timeoutMs = 8000) {
   const genCfg: Record<string, unknown> = {
     ...(payload.generationConfig as Record<string, unknown>),
     maxOutputTokens: 1600
   };
-  if (model.includes('2.5-flash') && !model.includes('lite')) {
-    genCfg.thinkingConfig = { thinkingBudget: 0 };
-  }
   const body = { ...payload, generationConfig: genCfg };
 
   const ctrl = new AbortController();
@@ -118,23 +154,44 @@ Deno.serve(async (req) => {
       generationConfig: { temperature: 0.72, maxOutputTokens: 1600 }
     };
 
-    // Fastest non-thinking Gemini models first (~0.8s–1.5s)
-    const models = ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-flash-latest'];
+    // Always try cached working model + official Google dynamic latest aliases first
+    const baseModels = [
+      ...(cachedAutoModel ? [cachedAutoModel] : []),
+      'gemini-flash-lite-latest',
+      'gemini-flash-latest'
+    ];
+    const tried = new Set<string>();
     const errors: string[] = [];
 
-    for (const model of models) {
-      const r = await callGemini(geminiKey, model, payload, 6500);
-      if (r.ok) {
-        return new Response(JSON.stringify({ reply: r.text, model }), {
-          status: 200,
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' }
-        });
+    const tryList = async (list: string[]) => {
+      for (const model of list) {
+        if (!model || tried.has(model)) continue;
+        tried.add(model);
+        const r = await callGemini(geminiKey, model, payload, 8000);
+        if (r.ok) {
+          cachedAutoModel = model;
+          return new Response(JSON.stringify({ reply: r.text, model }), {
+            status: 200,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          });
+        }
+        errors.push(`${model}(${r.status}): ${r.error || 'erro'}`);
+        const low = String(r.error || '').toLowerCase();
+        if (r.status === 401 || r.status === 403 || (r.status === 400 && (low.includes('api key') || low.includes('api_key')))) {
+          return 'STOP';
+        }
       }
-      errors.push(`${model}(${r.status}): ${r.error || 'erro'}`);
-      const low = String(r.error || '').toLowerCase();
-      if (r.status === 401 || r.status === 403 || (r.status === 400 && (low.includes('api key') || low.includes('api_key')))) {
-        break;
-      }
+      return null;
+    };
+
+    const firstRes = await tryList(baseModels);
+    if (firstRes && firstRes !== 'STOP') return firstRes;
+
+    // Auto-discover active Flash models directly from the user's Google account!
+    if (firstRes !== 'STOP') {
+      const discovered = await discoverFlashModels(geminiKey);
+      const secondRes = await tryList(discovered);
+      if (secondRes && secondRes !== 'STOP') return secondRes;
     }
 
     return new Response(JSON.stringify({ error: errors.join(' | ').slice(0, 220) || 'Resposta vazia da IA' }), {
