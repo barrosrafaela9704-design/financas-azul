@@ -64,6 +64,37 @@
     };
   }
 
+  function calcAccountOpenDebt(transactions, acc) {
+    if (!acc || (acc.kind !== 'credit' && acc.kind !== 'loan')) return 0;
+    const toAmt = FinApp.toAmount || ((v) => Number(v) || 0);
+    let total = 0;
+    for (const t of (transactions || [])) {
+      if (t.accountId !== acc.id || t.paid) continue;
+      const amt = toAmt(t.amount);
+      if (t.type === 'expense') total += amt;
+      else if (acc.kind === 'credit' && t.type === 'income') total -= amt;
+    }
+    return Math.max(0, Math.round(total * 100) / 100);
+  }
+
+  function calcAccountMonthInvoice(transactions, acc, monthKey) {
+    const toAmt = FinApp.toAmount || ((v) => Number(v) || 0);
+    let total = 0;
+    let count = 0;
+    for (const t of (transactions || [])) {
+      if (t.accountId !== acc.id || !t.date || !t.date.startsWith(monthKey)) continue;
+      const amt = toAmt(t.amount);
+      if (t.type === 'expense') {
+        total += amt;
+        count++;
+      } else if (acc.kind === 'credit' && t.type === 'income') {
+        total -= amt;
+        count++;
+      }
+    }
+    return { total: Math.round(total * 100) / 100, count };
+  }
+
   function findCat(state, id) {
     return state.categories.find((c) => c.id === id) || {
       id: 'unknown',
@@ -759,8 +790,11 @@
 
       // Recolhido (compact 1-line bar — keeps card there without taking space!)
       if (acc.collapsed) {
+        const collapsedInvoice = acc.kind === 'credit'
+          ? calcAccountMonthInvoice(state.transactions, acc, state.currentMonth)
+          : null;
         const compactHtml = acc.kind === 'credit'
-          ? (exp > 0 ? `Fatura: <span class="money-mask">${FinApp.formatBRL(exp)}</span>` : 'Sem gasto no mês')
+          ? (collapsedInvoice.count > 0 ? `Fatura: <span class="money-mask">${FinApp.formatBRL(collapsedInvoice.total)}</span>` : 'Sem gasto no mês')
           : `${txs.length} lanç. · <span class="money-mask">${FinApp.formatBRL(bal, true)}</span>`;
         return `
           <div class="account-card collapsed" data-acc-id="${esc(acc.id)}">
@@ -790,12 +824,10 @@
       let activeCardMonth = state.currentMonth;
 
       if (acc.kind === 'credit') {
-        const cardLimit = Number(acc.limit) || 0;
-        const openFuture = state.transactions
-          .filter((t) => t.accountId === acc.id && t.type === 'expense' && !t.paid && t.date && t.date.slice(0, 7) >= state.currentMonth)
-          .reduce((s, t) => s + (FinApp.toAmount ? FinApp.toAmount(t.amount) : (Number(t.amount) || 0)), 0);
+        const cardLimit = FinApp.toAmount ? FinApp.toAmount(acc.limit) : (Number(acc.limit) || 0);
+        const openFuture = calcAccountOpenDebt(state.transactions, acc);
         const usedPct = cardLimit > 0 ? Math.min(100, Math.round((openFuture / cardLimit) * 100)) : 0;
-        const available = Math.max(0, cardLimit - openFuture);
+        const available = Math.max(0, Math.round((cardLimit - openFuture) * 100) / 100);
         const barColor = usedPct >= 90 ? '#DC2626' : usedPct >= 70 ? '#D97706' : acc.color;
         const closeTxt = acc.closingDay ? `Fecha dia ${acc.closingDay}` : 'Fechamento não def.';
         const dueTxt = acc.dueDay ? `Vence dia ${acc.dueDay}` : 'Vencimento não def.';
@@ -857,14 +889,13 @@
         activeCardMonth = selectedMonth;
 
         const pillsHtml = months.map((mk) => {
-          const mItems = state.transactions.filter(
-            (t) => t.accountId === acc.id && t.type === 'expense' && t.date && t.date.startsWith(mk)
-          );
-          const mTotal = mItems.reduce((s, t) => s + (Number(t.amount) || 0), 0);
+          const inv = calcAccountMonthInvoice(state.transactions, acc, mk);
+          const mTotal = inv.total;
+          const mCount = inv.count;
           const isActive = mk === selectedMonth;
           return `
             <button
-              class="invoice-pill ${mTotal > 0 ? 'has-value' : ''} ${isActive ? 'active' : ''}"
+              class="invoice-pill ${mCount > 0 ? 'has-value' : ''} ${isActive ? 'active' : ''}"
               style="--pill-color:${esc(acc.color)};--pill-soft:${esc(acc.color)}18"
               data-action="select-card-month"
               data-id="${esc(acc.id)}"
@@ -872,7 +903,7 @@
             >
               <div class="invoice-pill-month">${esc(FinApp.formatMonthShortYear(mk))}</div>
               <div class="invoice-pill-val ${mTotal === 0 ? 'zero' : ''}">${FinApp.formatBRL(mTotal)}</div>
-              <div class="invoice-pill-count">${mItems.length} ${mItems.length === 1 ? 'item' : 'itens'}</div>
+              <div class="invoice-pill-count">${mCount} ${mCount === 1 ? 'item' : 'itens'}</div>
             </button>
           `;
         }).join('');
@@ -880,13 +911,9 @@
         const selectedItems = state.transactions
           .filter((t) => t.accountId === acc.id && t.date && t.date.startsWith(selectedMonth))
           .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
-        const selectedExpTotal = selectedItems
-          .filter((t) => t.type === 'expense')
-          .reduce((s, t) => s + (Number(t.amount) || 0), 0);
+        const selectedExpTotal = calcAccountMonthInvoice(selectedItems, acc, selectedMonth).total;
 
-        const futureTotal = state.transactions
-          .filter((t) => t.accountId === acc.id && t.type === 'expense' && !t.paid && t.date && t.date.slice(0, 7) >= state.currentMonth)
-          .reduce((s, t) => s + (FinApp.toAmount ? FinApp.toAmount(t.amount) : (Number(t.amount) || 0)), 0);
+        const futureTotal = calcAccountOpenDebt(state.transactions, acc);
 
         const sectionLabel = acc.kind === 'loan' ? 'Parcelas por mês' : 'Faturas por mês';
         const isSelMode = Boolean(state.cardSelectMode && state.cardSelectMode[acc.id]);
@@ -908,7 +935,7 @@
               <div class="invoice-detail-top">
                 <span>${acc.kind === 'loan' ? 'Parcelas' : 'Lançamentos'} de ${esc(FinApp.formatMonthLabel(selectedMonth))}</span>
                 <span style="display:flex;align-items:center;gap:8px">
-                  <span class="text-red">${FinApp.formatBRL(selectedExpTotal)}</span>
+                  <span class="${selectedExpTotal < 0 ? 'text-green' : 'text-red'}">${FinApp.formatBRL(selectedExpTotal)}</span>
                   ${selectedItems.length ? `<button type="button" class="bulk-toggle-link ${isSelMode ? 'active' : ''}" data-action="toggle-card-select" data-id="${esc(acc.id)}">${isSelMode ? 'Concluir' : 'Selecionar'}</button>` : ''}
                   ${selectedItems.length && !isSelMode ? `<button type="button" class="clear-acc-link" data-action="clear-account-month" data-id="${esc(acc.id)}" data-month="${esc(selectedMonth)}" title="Limpar todos os lançamentos deste mês">Limpar</button>` : ''}
                 </span>
@@ -1751,6 +1778,8 @@
 
   FinApp.ui = {
     calcMonthTotals,
+    calcAccountOpenDebt,
+    calcAccountMonthInvoice,
     renderTab(state) {
       switch (state.tab) {
         case 'resumo': return renderResumo(state);

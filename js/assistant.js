@@ -80,16 +80,12 @@
     const cardsSummary = state.accounts
       .filter((a) => a.kind === 'credit' || a.kind === 'loan')
       .map((acc) => {
-        const monthSum = monthTxs
-          .filter((tx) => tx.accountId === acc.id && tx.type === 'expense')
-          .reduce((s, tx) => s + (Number(tx.amount) || 0), 0);
-        const futSum = state.transactions
-          .filter((tx) => tx.accountId === acc.id && tx.type === 'expense' && !tx.paid && tx.date && tx.date.slice(0, 7) >= mk)
-          .reduce((s, tx) => s + (FinApp.toAmount ? FinApp.toAmount(tx.amount) : (Number(tx.amount) || 0)), 0);
-        const limit = Number(acc.limit) || 0;
+        const monthSum = FinApp.ui.calcAccountMonthInvoice(monthTxs, acc, mk).total;
+        const futSum = FinApp.ui.calcAccountOpenDebt(state.transactions, acc);
+        const limit = FinApp.toAmount ? FinApp.toAmount(acc.limit) : (Number(acc.limit) || 0);
         return { acc, monthSum, futSum, limit, usedPct: limit > 0 ? Math.round((futSum / limit) * 100) : 0 };
       })
-      .filter((c) => c.monthSum > 0 || c.futSum > 0);
+      .filter((c) => c.monthSum !== 0 || c.futSum > 0);
 
     // Essential vs variable heuristic for smarter cut recommendations
     const essentialRe = /aluguel|moradia|energia|luz|agua|gas|internet|celular|saude|farmacia|emprestimo|educacao|escola|condominio|servicos gerais/;

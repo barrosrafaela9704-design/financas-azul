@@ -442,7 +442,7 @@
       const exp = txs.filter((t) => t.type === 'expense').reduce((s, t) => s + (FinApp.toAmount ? FinApp.toAmount(t.amount) : (Number(t.amount) || 0)), 0);
       const open = txs.filter((t) => t.type === 'expense' && !t.paid).reduce((s, t) => s + (FinApp.toAmount ? FinApp.toAmount(t.amount) : (Number(t.amount) || 0)), 0);
       const future = (acc.kind === 'credit' || acc.kind === 'loan')
-        ? state.transactions.filter((t) => t.accountId === acc.id && t.type === 'expense' && !t.paid && t.date && t.date.slice(0, 7) >= state.currentMonth).reduce((s, t) => s + (FinApp.toAmount ? FinApp.toAmount(t.amount) : (Number(t.amount) || 0)), 0)
+        ? FinApp.ui.calcAccountOpenDebt(state.transactions, acc)
         : 0;
       return { acc, inc, exp, open, future };
     });
