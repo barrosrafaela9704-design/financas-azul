@@ -3132,6 +3132,27 @@
         );
         const ids = (state.selectedTxIds || []).filter((id) => scopedSet.has(id));
         if (!ids.length) return;
+        const selectedTxs = state.transactions.filter((t) => ids.includes(t.id));
+        const hasExp = selectedTxs.some((t) => t.type !== 'income');
+        const hasInc = selectedTxs.some((t) => t.type === 'income');
+        const expCats = state.categories.filter((c) => c.type !== 'income');
+        const incCats = state.categories.filter((c) => c.type === 'income');
+        let catOptionsHtml = '';
+        if (hasExp && hasInc) {
+          catOptionsHtml = `
+            <optgroup label="Saídas">
+              ${expCats.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}
+            </optgroup>
+            <optgroup label="Entradas">
+              ${incCats.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}
+            </optgroup>
+          `;
+        } else if (hasInc) {
+          catOptionsHtml = incCats.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
+        } else {
+          catOptionsHtml = expCats.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
+        }
+        const paidLabel = hasExp && hasInc ? 'Marcar como Pago/Recebido' : (hasInc ? 'Marcar como Recebido' : 'Marcar como Pago');
         const html = `
           <form class="form-stack" id="bulk-edit-form">
             <p class="small-note" style="margin:0">Editando <strong>${ids.length}</strong> ${ids.length === 1 ? 'item selecionado' : 'itens selecionados'}. Preencha apenas o que deseja alterar:</p>
@@ -3143,17 +3164,17 @@
               </select>
             </div>
             <div class="field">
-              <label for="bulk-category">Alterar categoria</label>
+              <label for="bulk-category">Alterar categoria${hasExp && hasInc ? ' (aplicada apenas aos itens do mesmo tipo)' : ''}</label>
               <select id="bulk-category">
                 <option value="">(Manter atual)</option>
-                ${state.categories.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}
+                ${catOptionsHtml}
               </select>
             </div>
             <div class="field">
               <label for="bulk-paid">Alterar status</label>
               <select id="bulk-paid">
                 <option value="">(Manter atual)</option>
-                <option value="true">Marcar como Pago</option>
+                <option value="true">${paidLabel}</option>
                 <option value="false">Marcar como Pendente</option>
               </select>
             </div>
@@ -3168,8 +3189,21 @@
           </form>
         `;
         openModal(`Editar ${ids.length} ${ids.length === 1 ? 'item' : 'itens'}`, html);
+        const clearScopedSelection = () => {
+          const idSet = new Set(ids);
+          state.selectedTxIds = (state.selectedTxIds || []).filter((id) => !idSet.has(id));
+          if (scopeAccId && state.cardSelectMode) {
+            state.cardSelectMode[scopeAccId] = false;
+          }
+        };
         const cancelBtn = document.getElementById('bulk-cancel-btn');
-        if (cancelBtn) cancelBtn.addEventListener('click', closeModal);
+        if (cancelBtn) {
+          cancelBtn.addEventListener('click', () => {
+            clearScopedSelection();
+            closeModal();
+            render();
+          });
+        }
         const bulkEditForm = document.getElementById('bulk-edit-form');
         let bulkEditSaving = false;
         bulkEditForm.addEventListener('submit', async (ev) => {
@@ -3183,29 +3217,67 @@
             showToast('Escolha ao menos um campo para alterar.');
             return;
           }
+          const destAcc = newAcc ? state.accounts.find((a) => a.id === newAcc) : null;
+          const destCat = newCat ? state.categories.find((c) => c.id === newCat) : null;
           const submitBtn = bulkEditForm.querySelector('button[type="submit"]');
           bulkEditSaving = true;
           if (submitBtn) submitBtn.disabled = true;
           try {
             const toUpdate = [];
+            let skippedCatCount = 0;
             for (const id of ids) {
               const tx = state.transactions.find((t) => t.id === id);
               if (!tx) continue;
               const copy = { ...tx };
-              if (newAcc) copy.accountId = newAcc;
-              if (newCat) copy.categoryId = newCat;
-              if (newPaid === 'true') copy.paid = true;
-              else if (newPaid === 'false') copy.paid = false;
-              if (newDate) copy.date = newDate;
-              toUpdate.push(copy);
+              let changed = false;
+              if (newAcc) {
+                copy.accountId = newAcc;
+                if (destAcc) {
+                  if (destAcc.kind === 'credit' && copy.type !== 'income') {
+                    copy.paymentMethod = 'credit';
+                  } else if (destAcc.kind === 'loan' && copy.type !== 'income') {
+                    copy.paymentMethod = 'boleto';
+                  } else if (copy.paymentMethod === 'credit') {
+                    copy.paymentMethod = copy.type === 'income' ? 'transfer' : 'pix';
+                  }
+                }
+                changed = true;
+              }
+              if (newCat && destCat) {
+                const txIsInc = copy.type === 'income';
+                const catIsInc = destCat.type === 'income';
+                if (txIsInc === catIsInc) {
+                  copy.categoryId = newCat;
+                  changed = true;
+                } else {
+                  skippedCatCount++;
+                }
+              }
+              if (newPaid === 'true') {
+                copy.paid = true;
+                changed = true;
+              } else if (newPaid === 'false') {
+                copy.paid = false;
+                changed = true;
+              }
+              if (newDate) {
+                copy.date = newDate;
+                changed = true;
+              }
+              if (changed) toUpdate.push(copy);
             }
             if (toUpdate.length) await FinApp.db.putMany('transactions', toUpdate);
-            state.selectedTxIds = [];
-            state.cardSelectMode = {};
+            clearScopedSelection();
             await reloadData();
             closeModal();
             render();
-            showToast(`${toUpdate.length} ${toUpdate.length === 1 ? 'item atualizado' : 'itens atualizados'}!`);
+            if (skippedCatCount > 0 && toUpdate.length > 0) {
+              showToast(`${toUpdate.length} atualizado(s). Categoria ignorada em ${skippedCatCount} item(ns) de tipo diferente.`);
+            } else if (skippedCatCount > 0) {
+              showToast('Nenhum item alterado: a categoria escolhida não é compatível com o tipo selecionado.');
+            } else {
+              showToast(`${toUpdate.length} ${toUpdate.length === 1 ? 'item atualizado' : 'itens atualizados'}!`);
+            }
           } finally {
             bulkEditSaving = false;
             if (submitBtn) submitBtn.disabled = false;
@@ -3287,7 +3359,7 @@
     }
   }
 
-  const APP_VERSION = '81';
+  const APP_VERSION = '82';
   const SEEN_VERSION_KEY = 'jr_finance_seen_version';
   let splashStartedAt = 0;
   let splashTimer = null;
