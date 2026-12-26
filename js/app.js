@@ -1994,6 +1994,37 @@
     return false;
   }
 
+  async function applyPulledCloudData(cloudData) {
+    const cloudHasTx = (cloudData.transactions || []).length > 0;
+    const cloudHasCats = (cloudData.categories || []).length > 0;
+    const cloudHasAccs = (cloudData.accounts || []).length > 0;
+    const cloudHasRec = (cloudData.recurring || []).length > 0;
+    const cloudDefaultsSeeded = (cloudData.settings || []).some(
+      (s) => s && s.id === 'defaults-seeded' && s.value === true
+    );
+    if (!cloudHasTx && !cloudHasCats && !cloudHasAccs && !cloudHasRec && !cloudDefaultsSeeded) {
+      const seededFlag = { id: 'defaults-seeded', value: true };
+      const mergedSettings = [...(cloudData.settings || []), seededFlag];
+      await FinApp.db.replaceLocalAll({
+        transactions: [],
+        categories: FinApp.DEFAULT_CATEGORIES,
+        accounts: FinApp.DEFAULT_ACCOUNTS,
+        recurring: [],
+        settings: mergedSettings
+      });
+      await Promise.all([
+        FinApp.cloud.upsertRecords('categories', FinApp.DEFAULT_CATEGORIES),
+        FinApp.cloud.upsertRecords('accounts', FinApp.DEFAULT_ACCOUNTS),
+        FinApp.cloud.upsertRecords('settings', [seededFlag])
+      ]).catch(() => {});
+      return;
+    }
+    await FinApp.db.replaceLocalAll(cloudData);
+    if (!cloudDefaultsSeeded && (cloudHasTx || cloudHasAccs || cloudHasCats)) {
+      await FinApp.db.putLocal('settings', { id: 'defaults-seeded', value: true });
+    }
+  }
+
   async function syncCloudForSession(session, opts) {
     const isBg = Boolean(opts && opts.background);
     const writeStart = FinApp.db.getLocalWriteCounter ? FinApp.db.getLocalWriteCounter() : 0;
@@ -2799,14 +2830,14 @@
             return;
           }
           const cloudData = await FinApp.cloud.fetchAllRecords();
-          if (FinApp.db.getLocalWriteCounter && FinApp.db.getLocalWriteCounter() !== writeStart) {
+          if (
+            (FinApp.db.getLocalWriteCounter && FinApp.db.getLocalWriteCounter() !== writeStart) ||
+            (FinApp.db.hasPendingSync && FinApp.db.hasPendingSync())
+          ) {
             showToast('Você fez uma alteração agora — sincronização adiada para não perdê-la.');
             return;
           }
-          await FinApp.db.replaceLocalAll(cloudData);
-          if (cloudData.accounts.length > 0 || cloudData.categories.length > 0 || cloudData.transactions.length > 0) {
-            await FinApp.db.putLocal('settings', { id: 'defaults-seeded', value: true });
-          }
+          await applyPulledCloudData(cloudData);
           await reloadData();
           render();
           showToast('Dados sincronizados com a nuvem!');
@@ -3176,7 +3207,7 @@
     }
   }
 
-  const APP_VERSION = '79';
+  const APP_VERSION = '80';
   const SEEN_VERSION_KEY = 'jr_finance_seen_version';
   let splashStartedAt = 0;
   let splashTimer = null;
@@ -3787,11 +3818,11 @@
           if (FinApp.db.flushPendingSync) await FinApp.db.flushPendingSync();
           if (!FinApp.db.hasPendingSync || !FinApp.db.hasPendingSync()) {
             const cloudData = await FinApp.cloud.fetchAllRecords();
-            if (!FinApp.db.getLocalWriteCounter || FinApp.db.getLocalWriteCounter() === writeStart) {
-              await FinApp.db.replaceLocalAll(cloudData);
-              if (cloudData.accounts.length > 0 || cloudData.categories.length > 0 || cloudData.transactions.length > 0) {
-                await FinApp.db.putLocal('settings', { id: 'defaults-seeded', value: true });
-              }
+            if (
+              (!FinApp.db.getLocalWriteCounter || FinApp.db.getLocalWriteCounter() === writeStart) &&
+              (!FinApp.db.hasPendingSync || !FinApp.db.hasPendingSync())
+            ) {
+              await applyPulledCloudData(cloudData);
             }
           }
           loadNotifications();

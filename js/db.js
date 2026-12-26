@@ -548,31 +548,55 @@
       ? payload.accounts
       : FinApp.DEFAULT_ACCOUNTS;
     const recurring = Array.isArray(payload.recurring) ? payload.recurring : [];
-    const settings = Array.isArray(payload.settings) ? payload.settings : [];
+    const rawSettings = Array.isArray(payload.settings) ? payload.settings.filter((s) => s && s.id) : [];
+    const hasSeededFlag = rawSettings.some((s) => s.id === 'defaults-seeded' && s.value === true);
+    const settings = (!hasSeededFlag && (payload.transactions.length || categories.length || accounts.length))
+      ? [...rawSettings, { id: 'defaults-seeded', value: true }]
+      : rawSettings;
 
-    // Update local DB atomically first and bump write counter so background pulls won't overwrite it
-    localWriteCounter++;
-    await replaceLocalAll({
+    const snapshot = {
       transactions: payload.transactions,
       categories,
       accounts,
       recurring,
       settings
-    });
+    };
 
-    // If cloud sync is active, clear and re-upload SEQUENTIALLY so DELETE never races POST
+    // Wait for any in-flight flush before replacing data so old ops cannot race with backup restore
+    if (cloudSyncEnabled && FinApp.cloud && flushPromise) {
+      await flushPromise.catch(() => {});
+    }
+
+    // Update local DB atomically first and bump write counter so background pulls won't overwrite it
+    localWriteCounter++;
+    await replaceLocalAll(snapshot);
+
+    // If cloud sync is active, clear and re-upload SEQUENTIALLY so DELETE never races POST.
+    // On any mid-way failure, enqueue a complete recovery queue so local data is never overwritten by a half-cleared cloud!
     if (cloudSyncEnabled && FinApp.cloud) {
-      for (const s of STORES) {
-        await FinApp.cloud.clearStore(s);
-      }
-      await pushSnapshotToCloud({
-        transactions: payload.transactions,
-        categories,
-        accounts,
-        recurring,
-        settings
-      });
       clearPendingSync();
+      try {
+        const session = await FinApp.cloud.ensureValidSession();
+        if (!session) throw new Error('Sessão expirada. Entre novamente.');
+        for (const s of STORES) {
+          await FinApp.cloud.clearStore(s);
+        }
+        await pushSnapshotToCloud(snapshot);
+        clearPendingSync();
+      } catch (err) {
+        const recoveryQueue = [];
+        for (const s of STORES) {
+          recoveryQueue.push({ op: 'clear', store: s, id: '__ALL__', seq: nextSeq() });
+          const items = Array.isArray(snapshot[s]) ? snapshot[s] : [];
+          for (const item of items) {
+            if (item && item.id != null) {
+              recoveryQueue.push({ op: 'upsert', store: s, id: String(item.id), item, seq: nextSeq() });
+            }
+          }
+        }
+        writePendingQueue(recoveryQueue);
+        throw new Error('Backup restaurado neste aparelho, mas a nuvem não pôde ser atualizada agora. Ele será sincronizado assim que a conexão voltar.');
+      }
     }
   }
 
