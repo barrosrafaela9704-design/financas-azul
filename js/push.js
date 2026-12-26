@@ -20,13 +20,34 @@
     return first.charAt(0).toUpperCase() + first.slice(1);
   }
 
+  function getNotificationGreeting(refDate) {
+    const dt = refDate ? new Date(refDate) : new Date();
+    const safeDt = Number.isNaN(dt.getTime()) ? new Date() : dt;
+    let hour = safeDt.getHours();
+    try {
+      const hStr = new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'America/Sao_Paulo',
+        hour: '2-digit',
+        hour12: false
+      }).format(safeDt);
+      const parsed = parseInt(hStr, 10);
+      if (Number.isFinite(parsed)) hour = parsed % 24;
+    } catch (_) {}
+    if (hour >= 5 && hour < 12) return 'Bom dia';
+    if (hour >= 12 && hour < 18) return 'Boa tarde';
+    return 'Boa noite';
+  }
+
   function personalizeText(template, rawName, greeting, refDate) {
     let text = String(template || '');
     const firstName = extractFirstName(rawName);
     const dt = refDate ? new Date(refDate) : new Date();
     const safeDt = Number.isNaN(dt.getTime()) ? new Date() : dt;
     const nowMonth = PT_MONTHS[safeDt.getMonth()] || '';
-    const greet = String(greeting || 'Olá').trim() || 'Olá';
+    const rawGreet = String(greeting || '').trim();
+    const greet = (!rawGreet || /^bem-?vind[oa]$/i.test(rawGreet))
+      ? getNotificationGreeting(safeDt)
+      : rawGreet;
 
     if (firstName) {
       text = text.replace(/\{nome\}/gi, firstName);
@@ -301,6 +322,7 @@
     isConfigured,
     isSupported,
     extractFirstName,
+    getNotificationGreeting,
     personalizeText,
     getCurrentSubscription,
     subscribe,

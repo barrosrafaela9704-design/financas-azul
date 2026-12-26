@@ -43,6 +43,22 @@ function getSPMonthName(): string {
   return PT_MONTHS[idx] || '';
 }
 
+function getSPGreeting(): string {
+  try {
+    const hStr = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'America/Sao_Paulo',
+      hour: '2-digit',
+      hour12: false
+    }).format(new Date());
+    const hour = parseInt(hStr, 10) % 24;
+    if (hour >= 5 && hour < 12) return 'Bom dia';
+    if (hour >= 12 && hour < 18) return 'Boa tarde';
+    return 'Boa noite';
+  } catch (_) {
+    return 'Olá';
+  }
+}
+
 const PT_MONTHS = [
   'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
   'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'
@@ -96,7 +112,8 @@ function resolveGreeting(p: { sex?: string; greeting?: string }, name: string): 
 function personalizeText(template: string, firstName: string, greeting: string, monthName?: string): string {
   let text = String(template || '');
   const nowMonth = monthName || getSPMonthName();
-  const greet = String(greeting || 'Olá').trim() || 'Olá';
+  const rawGreet = String(greeting || '').trim();
+  const greet = (!rawGreet || /^bem-?vind[oa]$/i.test(rawGreet)) ? getSPGreeting() : rawGreet;
 
   if (firstName) {
     text = text.replace(/\{nome\}/gi, firstName);
@@ -364,7 +381,7 @@ Deno.serve(async (req) => {
           const meta = fallbackMeta.get(sub.user_id);
           const firstName = (prof && prof.firstName) || (meta && meta.firstName) || '';
           const sex = (prof && prof.sex) || (meta && meta.sex) || '';
-          const greeting = resolveGreeting({ sex, greeting: prof && prof.greeting }, firstName);
+          const greeting = getSPGreeting();
 
           const personalTitle = personalizeText(titleTemplate, firstName, greeting, spMonth) || 'Novo aviso';
           const personalBody = personalizeText(bodyTemplate, firstName, greeting, spMonth);

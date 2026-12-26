@@ -242,12 +242,9 @@
         const sampleName = chosen
           ? (chosen.name || chosen.firstName || 'Janaína')
           : ((state.userProfile && state.userProfile.name) || 'Janaína');
-        const sampleProfile = chosen
-          ? { sex: chosen.sex || '', greeting: chosen.greeting || '' }
-          : state.userProfile;
-        const sampleGreeting = FinApp.resolveGreeting
-          ? FinApp.resolveGreeting(sampleProfile, sampleName)
-          : ((sampleProfile && sampleProfile.greeting) || 'Olá');
+        const sampleGreeting = (FinApp.push && FinApp.push.getNotificationGreeting)
+          ? FinApp.push.getNotificationGreeting()
+          : 'Olá';
         const rawT = (titleInput && titleInput.value.trim()) || '{nome}, Feliz Natal! 🎄';
         const rawB = (bodyInput && bodyInput.value.trim()) || 'Que sua carteira esteja cheia de conquistas!';
         prevTitle.textContent = FinApp.push.personalizeText(rawT, sampleName, sampleGreeting) || 'Novo aviso';
@@ -3373,7 +3370,7 @@
     }
   }
 
-  const APP_VERSION = '88';
+  const APP_VERSION = '89';
   const SEEN_VERSION_KEY = 'jr_finance_seen_version';
   let splashStartedAt = 0;
   let splashTimer = null;
@@ -4206,9 +4203,9 @@
     const readAtBefore = getNotifReadAt();
     const prof = state.userProfile || {};
     const myName = prof.name || (state.user && state.user.full_name) || '';
-    const myGreet = FinApp.resolveGreeting
-      ? FinApp.resolveGreeting({ ...prof, sex: prof.sex || (state.user && state.user.sex) || '' }, myName)
-      : (prof.greeting || 'Olá');
+    const myGreet = (FinApp.push && FinApp.push.getNotificationGreeting)
+      ? FinApp.push.getNotificationGreeting()
+      : 'Olá';
 
     const canAskPush = Boolean(
       state.user &&
