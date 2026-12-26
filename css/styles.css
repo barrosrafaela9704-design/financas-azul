@@ -493,6 +493,12 @@ button {
   border: 1px solid rgba(255, 255, 255, 0.18);
   border-radius: 14px;
   padding: 10px 12px;
+  min-width: 0;
+}
+@media (max-width: 390px) {
+  .hero-stats {
+    grid-template-columns: 1fr;
+  }
 }
 .hero-stat-label {
   display: flex;
@@ -1496,6 +1502,14 @@ button {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 10px;
+}
+.field-row > * {
+  min-width: 0;
+}
+@media (max-width: 380px) {
+  .field-row {
+    grid-template-columns: 1fr;
+  }
 }
 .checkbox-row {
   display: flex;
@@ -2898,7 +2912,15 @@ body.values-hidden .donut-center-val,
 body.values-hidden .card-dates-row strong,
 body.values-hidden .card-limit-top strong,
 body.values-hidden .loan-progress-top span:last-child,
-body.values-hidden .history-month-sub {
+body.values-hidden .history-month-sub,
+body.values-hidden .sum-total-line,
+body.values-hidden .sum-equation,
+body.values-hidden .bulk-sum-eq,
+body.values-hidden .bulk-sum-strip strong,
+body.values-hidden .reserve-hint,
+body.values-hidden .habit-proj-item strong,
+body.values-hidden .habit-foot strong,
+body.values-hidden .invoice-detail-top .text-green {
   filter: blur(7px);
   user-select: none;
   pointer-events: none;
@@ -3433,7 +3455,19 @@ body.values-hidden .history-month-sub {
     font-size: 1.02rem;
   }
   .app-main {
-    padding: 26px 100px 96px 36px;
+    padding: 26px 92px 48px 36px;
+  }
+  .app-main:has(.sum-floating-bar) {
+    padding-bottom: 240px;
+  }
+  .toast {
+    bottom: 28px;
+    left: calc(50% + 116px);
+    max-width: min(520px, calc(100vw - 280px));
+  }
+  body.sidebar-collapsed .toast {
+    left: calc(50% + 37px);
+    max-width: min(520px, calc(100vw - 120px));
   }
   .tab-section {
     max-width: 1480px;
@@ -4127,11 +4161,12 @@ body.values-hidden .history-month-sub {
 .habit-presets {
   display: flex;
   gap: 6px;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   margin-bottom: 7px;
 }
 .habit-pill {
-  flex: 1;
+  flex: 1 1 64px;
+  min-width: 0;
   padding: 7px 6px;
   border-radius: 9px;
   font-size: 0.75rem;
@@ -4147,7 +4182,9 @@ body.values-hidden .history-month-sub {
   color: #FFFFFF;
 }
 .habit-input {
-  width: 68px;
+  flex: 1 1 76px;
+  min-width: 68px;
+  width: 76px;
   padding: 6px 8px;
   border-radius: 9px;
   border: 1px solid #DFCFA2;
@@ -4818,6 +4855,9 @@ body.values-hidden .history-month-sub {
   font-size: 0.88rem;
   font-weight: 800;
   flex-shrink: 0;
+}
+.app-main:has(.sum-floating-bar) {
+  padding-bottom: calc(var(--nav-height) + var(--safe-bottom) + 270px);
 }
 @media (min-width: 1080px) {
   .sum-floating-bar {

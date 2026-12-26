@@ -3368,7 +3368,7 @@
     }
   }
 
-  const APP_VERSION = '84';
+  const APP_VERSION = '85';
   const SEEN_VERSION_KEY = 'jr_finance_seen_version';
   let splashStartedAt = 0;
   let splashTimer = null;
@@ -3626,11 +3626,12 @@
       }
     }
 
-    function beginDrag(card, clientY) {
+    function beginDrag(card, clientX, clientY) {
       const list = card && card.closest('.acc-reorder-list');
       if (!card || !list) return false;
       dragCard = card;
       dragList = list;
+      startX = clientX;
       startY = clientY;
       dragging = true;
       isReordering = true;
@@ -3646,7 +3647,7 @@
       // Immediate drag when grabbing the ⋮⋮ handle
       if (target.closest('.acc-drag-handle')) {
         const card = target.closest('.account-card');
-        return beginDrag(card, clientY);
+        return beginDrag(card, clientX, clientY);
       }
       // Long-press (~280ms) anywhere on the card header (ignoring action buttons!)
       if (target.closest('button') || target.closest('input') || target.closest('select')) return false;
@@ -3659,7 +3660,7 @@
       cancelPress();
       pressTimer = setTimeout(() => {
         pressTimer = null;
-        beginDrag(card, startY);
+        beginDrag(card, startX, startY);
       }, 280);
       return false;
     }
@@ -3671,23 +3672,43 @@
       }
       if (!dragging || !dragCard || !dragList) return;
       if (e && e.cancelable) e.preventDefault();
+      const dx = clientX - startX;
       const dy = clientY - startY;
-      dragCard.style.transform = `translateY(${dy}px)`;
+      dragCard.style.transform = `translate(${dx}px, ${dy}px)`;
       dragCard.style.zIndex = '12';
       const siblings = Array.from(dragList.querySelectorAll('.account-card')).filter((el) => el !== dragCard);
+      const isMultiCol = getComputedStyle(dragList).display === 'grid' &&
+        siblings.some((sib) => Math.abs(sib.getBoundingClientRect().top - dragCard.getBoundingClientRect().top) < 20);
       for (const sib of siblings) {
         const r = sib.getBoundingClientRect();
-        const mid = r.top + r.height / 2;
-        if (clientY < mid && (dragCard.compareDocumentPosition(sib) & Node.DOCUMENT_POSITION_PRECEDING)) {
-          dragList.insertBefore(dragCard, sib);
-          startY = clientY;
-          dragCard.style.transform = '';
-          break;
-        } else if (clientY > mid && (dragCard.compareDocumentPosition(sib) & Node.DOCUMENT_POSITION_FOLLOWING)) {
-          dragList.insertBefore(dragCard, sib.nextSibling);
-          startY = clientY;
-          dragCard.style.transform = '';
-          break;
+        if (isMultiCol) {
+          if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) {
+            const pos = dragCard.compareDocumentPosition(sib);
+            if (pos & Node.DOCUMENT_POSITION_PRECEDING) {
+              dragList.insertBefore(dragCard, sib);
+            } else if (pos & Node.DOCUMENT_POSITION_FOLLOWING) {
+              dragList.insertBefore(dragCard, sib.nextSibling);
+            }
+            startX = clientX;
+            startY = clientY;
+            dragCard.style.transform = '';
+            break;
+          }
+        } else {
+          const mid = r.top + r.height / 2;
+          if (clientY < mid && (dragCard.compareDocumentPosition(sib) & Node.DOCUMENT_POSITION_PRECEDING)) {
+            dragList.insertBefore(dragCard, sib);
+            startX = clientX;
+            startY = clientY;
+            dragCard.style.transform = '';
+            break;
+          } else if (clientY > mid && (dragCard.compareDocumentPosition(sib) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+            dragList.insertBefore(dragCard, sib.nextSibling);
+            startX = clientX;
+            startY = clientY;
+            dragCard.style.transform = '';
+            break;
+          }
         }
       }
     }

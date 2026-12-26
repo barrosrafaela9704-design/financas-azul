@@ -1410,7 +1410,7 @@
                       <strong>${totalPct}%</strong>
                     </div>
                   </div>
-                  ${suggested6m > 0 ? `<div class="reserve-hint">Dica: pelos seus gastos fixos (<span class="money-mask">${FinApp.formatBRL(fixedMonthly)}/mês</span>), uma reserva de 6 meses equivale a <strong>${FinApp.formatBRL(suggested6m)}</strong>.</div>` : ''}
+                  ${suggested6m > 0 ? `<div class="reserve-hint">Dica: pelos seus gastos fixos (<span class="money-mask">${FinApp.formatBRL(fixedMonthly)}/mês</span>), uma reserva de 6 meses equivale a <strong class="money-mask">${FinApp.formatBRL(suggested6m)}</strong>.</div>` : ''}
                   <button class="btn btn-primary btn-sm btn-block" data-action="new-inv">＋ Novo investimento ou meta</button>
                 </div>
               ` : ''}
