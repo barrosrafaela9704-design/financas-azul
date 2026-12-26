@@ -67,3 +67,62 @@ create index if not exists idx_user_records_store_id
 create index if not exists idx_user_records_tx_date
   on public.user_records ((data->>'date'))
   where store = 'transactions';
+
+-- Controle atômico e persistente de rate limit para a Edge Function jr-ai
+create table if not exists public.ai_rate_limits (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  window_start timestamptz not null,
+  hits integer not null default 1,
+  primary key (user_id, window_start)
+);
+
+alter table public.ai_rate_limits enable row level security;
+revoke all on table public.ai_rate_limits from anon;
+revoke all on table public.ai_rate_limits from authenticated;
+grant select, insert, update, delete on table public.ai_rate_limits to service_role;
+
+create index if not exists idx_ai_rate_limits_window_start
+  on public.ai_rate_limits (window_start);
+
+create or replace function public.check_ai_rate_limit(
+  p_user_id uuid,
+  p_max_hits integer default 15,
+  p_window_seconds integer default 60
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_window_start timestamptz;
+  v_hits integer;
+begin
+  if p_user_id is null or p_max_hits <= 0 or p_window_seconds <= 0 then
+    return false;
+  end if;
+
+  v_window_start := to_timestamp(
+    floor(extract(epoch from now()) / p_window_seconds) * p_window_seconds
+  );
+
+  insert into public.ai_rate_limits (user_id, window_start, hits)
+  values (p_user_id, v_window_start, 1)
+  on conflict (user_id, window_start)
+  do update set hits = public.ai_rate_limits.hits + 1
+  returning hits into v_hits;
+
+  if v_hits = 1 then
+    delete from public.ai_rate_limits
+    where user_id = p_user_id
+      and window_start < now() - interval '1 hour';
+  end if;
+
+  return v_hits <= p_max_hits;
+end;
+$$;
+
+revoke all on function public.check_ai_rate_limit(uuid, integer, integer) from public;
+revoke all on function public.check_ai_rate_limit(uuid, integer, integer) from anon;
+revoke all on function public.check_ai_rate_limit(uuid, integer, integer) from authenticated;
+grant execute on function public.check_ai_rate_limit(uuid, integer, integer) to service_role;

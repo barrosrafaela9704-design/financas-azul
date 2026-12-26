@@ -322,9 +322,9 @@ Deno.serve(async (req) => {
       subsByUser.get(s.user_id)!.push(s);
     }
 
-    const alreadySent = new Set<string>();
+    const alreadySentUsers = new Set<string>();
     for (const l of sentLogRows) {
-      alreadySent.add(`${l.user_id}|${l.kind}`);
+      alreadySentUsers.add(l.user_id);
     }
 
     const staleIds: string[] = [];
@@ -334,6 +334,7 @@ Deno.serve(async (req) => {
     const CONCURRENCY = 5;
 
     const processUser = async ([userId, txs]: [string, Tx[]]) => {
+      if (alreadySentUsers.has(userId)) return;
       const firstName = nameMap.get(userId) || '';
       const prefix = firstName ? `${firstName}, ` : '';
       const unpaid = txs.filter((t) => t.type === 'expense' && !t.paid);
@@ -344,7 +345,7 @@ Deno.serve(async (req) => {
 
       const candidateAlerts: Array<{ kind: string; title: string; body: string; prompt: string }> = [];
 
-      if (dueToday.length && dueTomorrow.length && !alreadySent.has(`${userId}|due-combo`) && !alreadySent.has(`${userId}|due-today`)) {
+      if (dueToday.length && dueTomorrow.length) {
         const sumToday = dueToday.reduce((s, t) => s + (Number(t.amount) || 0), 0);
         const sumTom = dueTomorrow.reduce((s, t) => s + (Number(t.amount) || 0), 0);
         const listToday = summarizeItems(dueToday);
@@ -355,7 +356,7 @@ Deno.serve(async (req) => {
           body: `Hoje (${today.br}): ${listToday} (${brl(sumToday)}). Amanhã (${tomorrow.br}): ${listTom} (${brl(sumTom)}). Já deixa tudo no radar!`,
           prompt: `Crie UMA notificação push curta, humana, calorosa e super clara em português do Brasil (retorne JSON {"title":"...","body":"..."}). Nome: "${firstName || 'sem nome'}". Fatos: HOJE (${today.br}) vence ${listToday} (${brl(sumToday)}) E AMANHÃ (${tomorrow.br}) vence ${listTom} (${brl(sumTom)}). Junte os dois em UMA mensagem organizada e acolhedora. Título até 48 chars (com o nome se houver), corpo até 160 chars.`
         });
-      } else if (dueToday.length && !alreadySent.has(`${userId}|due-today`) && !alreadySent.has(`${userId}|due-combo`)) {
+      } else if (dueToday.length) {
         const sum = dueToday.reduce((s, t) => s + (Number(t.amount) || 0), 0);
         const listTxt = summarizeItems(dueToday);
         candidateAlerts.push({
@@ -366,7 +367,7 @@ Deno.serve(async (req) => {
           body: `${listTxt} — total de ${brl(sum)}. Quando pagar, é só dar o check lá no app!`,
           prompt: `Crie UMA notificação push curta, humana, calorosa e sem julgamento em português do Brasil (retorne JSON {"title":"...","body":"..."}). Nome da cliente: "${firstName || 'sem nome'}". Fato: HOJE (${today.br}) vencem ${dueToday.length} conta(s): ${listTxt}, somando ${brl(sum)}. Título até 48 chars (comece com o nome se houver), corpo até 140 chars lembrando com carinho de dar o check quando pagar.`
         });
-      } else if (dueTomorrow.length && !alreadySent.has(`${userId}|due-tomorrow`) && !alreadySent.has(`${userId}|due-combo`)) {
+      } else if (dueTomorrow.length) {
         const sum = dueTomorrow.reduce((s, t) => s + (Number(t.amount) || 0), 0);
         const listTxt = summarizeItems(dueTomorrow);
         candidateAlerts.push({
@@ -377,7 +378,7 @@ Deno.serve(async (req) => {
           body: `${listTxt} (${brl(sum)}) para ${tomorrow.br}. Já deixa no seu radar para ficar tranquila!`,
           prompt: `Crie UMA notificação push curta, leve e acolhedora em português do Brasil (retorne JSON {"title":"...","body":"..."}). Nome: "${firstName || 'sem nome'}". Fato: AMANHÃ (${tomorrow.br}) vencem ${dueTomorrow.length} conta(s): ${listTxt}, total ${brl(sum)}. Título até 48 chars (com o nome se houver), corpo até 140 chars.`
         });
-      } else if (overdueYday.length && !alreadySent.has(`${userId}|overdue-1d`)) {
+      } else if (overdueYday.length) {
         const sum = overdueYday.reduce((s, t) => s + (Number(t.amount) || 0), 0);
         const listTxt = summarizeItems(overdueYday);
         candidateAlerts.push({
@@ -386,7 +387,7 @@ Deno.serve(async (req) => {
           body: `${listTxt} (${brl(sum)}) venceu ontem (${yesterday.br}). Se já pagou, é só marcar como Pago!`,
           prompt: `Crie UMA notificação push muito gentil, acolhedora e zero cobrança/julgamento em português do Brasil (retorne JSON {"title":"...","body":"..."}). Nome: "${firstName || 'sem nome'}". Fato: ${listTxt} (${brl(sum)}) tinha vencimento ontem (${yesterday.br}) e ainda está em aberto. Diga com leveza que se já pagou é só marcar como Pago no app. Título até 48 chars, corpo até 140 chars.`
         });
-      } else if (today.weekday === 'Mon' && !alreadySent.has(`${userId}|weekly-checkin`)) {
+      } else if (today.weekday === 'Mon') {
         const mTxs = txs.filter((t) => t.date && t.date.startsWith(curMonth));
         const openSum = mTxs.filter((t) => t.type === 'expense' && !t.paid).reduce((s, t) => s + (Number(t.amount) || 0), 0);
         const incSum = mTxs.filter((t) => t.type === 'income').reduce((s, t) => s + (Number(t.amount) || 0), 0);
@@ -413,7 +414,11 @@ Deno.serve(async (req) => {
           .from('ai_notification_log')
           .insert({ user_id: userId, kind: alert.kind, sent_date: today.iso });
         if (logErr) {
-          // Unique violation (23505) means another concurrent run already claimed this user today
+          if (logErr.code === '23505') {
+            // Unique violation (user_id, sent_date): this user already received an alert today
+            return;
+          }
+          console.error(`[ai-notify] Falha ao gravar ai_notification_log para ${userId}:`, logErr.code, logErr.message);
           return;
         }
       }
@@ -426,11 +431,14 @@ Deno.serve(async (req) => {
       let pushSent = 0;
       if (!dryRun) {
         // Save in-app Bell notification for this specific user
-        await adminClient.from('app_notifications').insert({
+        const { error: notifErr } = await adminClient.from('app_notifications').insert({
           title: finalMsg.title,
           body: finalMsg.body,
           target_user_id: userId
         });
+        if (notifErr) {
+          console.error(`[ai-notify] Falha ao salvar app_notifications para ${userId}:`, notifErr.code, notifErr.message);
+        }
 
         // Send Web Push to all active devices of this user
         const userSubs = subsByUser.get(userId) || [];
