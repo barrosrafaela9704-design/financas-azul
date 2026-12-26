@@ -3026,7 +3026,7 @@
     }
   }
 
-  const APP_VERSION = '75';
+  const APP_VERSION = '76';
   const SEEN_VERSION_KEY = 'jr_finance_seen_version';
   let splashStartedAt = 0;
   let splashTimer = null;
@@ -3684,15 +3684,6 @@
     }, { passive: true });
   }
 
-  function lockViewportZoom() {
-    // Prevent Safari iOS pinch gesture zoom
-    ['gesturestart', 'gesturechange', 'gestureend'].forEach((evt) => {
-      document.addEventListener(evt, (e) => {
-        if (e.cancelable) e.preventDefault();
-      }, { passive: false });
-    });
-  }
-
   function registerSW() {
     if (!('serviceWorker' in navigator) || (location.protocol !== 'https:' && location.protocol !== 'http:')) return;
 
@@ -3989,7 +3980,6 @@
     bindAccountReorderEvents();
     bindPullToRefresh();
     bindFabScrollHide();
-    lockViewportZoom();
     registerSW();
 
     // Handle Supabase email links (#access_token=...&type=recovery / signup / error) BEFORE auto-login
