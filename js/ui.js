@@ -255,14 +255,17 @@
   }
 
   function renderDemoBanner(state) {
-    const demos = state.transactions.filter((t) => t.isDemo);
-    if (!demos.length) return '';
-    const hasInternet = demos.some((t) => t.categoryId === 'cat-internet');
+    const demoTxs = (state.transactions || []).filter((t) => t.isDemo);
+    const demoRecs = (state.recurring || []).filter((r) => r.isDemo);
+    const demoInvs = (state.investments || []).filter((i) => i.isDemo);
+    const hasAnyDemo = demoTxs.length > 0 || demoRecs.length > 0 || demoInvs.length > 0;
+    if (!hasAnyDemo) return '';
+    const hasInternet = demoTxs.some((t) => t.categoryId === 'cat-internet');
     return `
       <div class="demo-banner">
         <span>Modo exemplo ativo.</span>
         <div class="demo-banner-actions">
-          ${!hasInternet ? `<button data-action="reload-demo">Atualizar</button>` : ''}
+          ${demoTxs.length > 0 && !hasInternet ? `<button data-action="reload-demo">Atualizar</button>` : ''}
           <button data-action="clear-demo">Limpar</button>
         </div>
       </div>

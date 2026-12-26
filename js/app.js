@@ -2635,24 +2635,54 @@
       } else if (action === 'load-demo' || action === 'reload-demo') {
         const hasRealTx = state.transactions.some((t) => !t.isDemo);
         if (action === 'load-demo' && hasRealTx) {
-          if (!confirm('Você já possui lançamentos reais. Carregar o modo exemplo vai adicionar dados fictícios (que podem ser removidos depois) e atualizar metas/orçamentos de exemplo. Continuar?')) return;
+          if (!confirm('Você já possui lançamentos reais. Carregar o modo exemplo vai adicionar dados fictícios (que podem ser removidos depois) e guardar seus orçamentos/reserva reais para restaurar ao limpar. Continuar?')) return;
         }
-        if (action === 'reload-demo') {
-          const oldDemos = state.transactions.filter((t) => t.isDemo);
-          for (const d of oldDemos) await FinApp.db.remove('transactions', d.id);
-          const oldRecs = state.recurring.filter((r) => r.isDemo);
-          for (const r of oldRecs) await FinApp.db.remove('recurring', r.id);
+        // Always clean existing demo transactions & recurring rules first to prevent duplicates on repeated clicks
+        const oldDemos = state.transactions.filter((t) => t.isDemo);
+        for (const d of oldDemos) await FinApp.db.remove('transactions', d.id);
+        const oldRecs = state.recurring.filter((r) => r.isDemo);
+        for (const r of oldRecs) await FinApp.db.remove('recurring', r.id);
+
+        // Preserve user's real budgets & reserve config once before entering demo mode
+        const existingBackup = await FinApp.db.getSetting('demo-backup-config', null);
+        if (!existingBackup) {
+          await FinApp.db.putSetting('demo-backup-config', {
+            budgets: { ...(state.budgets || {}) },
+            reserveConfig: { ...(state.reserveConfig || { targetAmount: 0, autoMonths: 6, initialBalance: 0 }) }
+          });
         }
+
         const demo = FinApp.buildDemoTransactions();
         const demoRec = FinApp.buildDemoRecurring();
+        const demoBudgets = FinApp.buildDemoBudgets();
+
+        // Ensure all default accounts & categories referenced by demo data exist (marked isDemo so clear-demo can clean them if unused)
+        const existingAccIds = new Set((state.accounts || []).map((a) => a.id));
+        const existingCatIds = new Set((state.categories || []).map((c) => c.id));
+        const neededAccIds = new Set([...demo, ...demoRec].map((x) => x.accountId).filter(Boolean));
+        const neededCatIds = new Set([
+          ...demo.map((x) => x.categoryId),
+          ...demoRec.map((x) => x.categoryId),
+          ...Object.keys(demoBudgets)
+        ].filter(Boolean));
+        const missingAccs = (FinApp.DEFAULT_ACCOUNTS || [])
+          .filter((a) => neededAccIds.has(a.id) && !existingAccIds.has(a.id))
+          .map((a) => ({ ...a, isDemo: true }));
+        const missingCats = (FinApp.DEFAULT_CATEGORIES || [])
+          .filter((c) => neededCatIds.has(c.id) && !existingCatIds.has(c.id))
+          .map((c) => ({ ...c, isDemo: true }));
+
         const realInvs = (state.investments || []).filter((i) => !i.isDemo);
-        await Promise.all([
+        const writes = [
           FinApp.db.putMany('transactions', demo),
           FinApp.db.putMany('recurring', demoRec),
-          FinApp.db.putSetting('budgets-config', FinApp.buildDemoBudgets()),
+          FinApp.db.putSetting('budgets-config', demoBudgets),
           FinApp.db.putSetting('reserve-config', FinApp.buildDemoReserveConfig()),
           FinApp.db.putSetting('investments-config', [...realInvs, ...FinApp.buildDemoInvestments()])
-        ]);
+        ];
+        if (missingAccs.length) writes.push(FinApp.db.putMany('accounts', missingAccs));
+        if (missingCats.length) writes.push(FinApp.db.putMany('categories', missingCats));
+        await Promise.all(writes);
         await reloadData();
         render();
         showToast('Exemplo atualizado com metas, orçamentos e todos os cartões!');
@@ -2661,11 +2691,45 @@
         for (const d of demos) await FinApp.db.remove('transactions', d.id);
         const demoRecs = state.recurring.filter((r) => r.isDemo);
         for (const r of demoRecs) await FinApp.db.remove('recurring', r.id);
+
+        // Remove accounts/categories that were temporarily restored for demo, if no real record references them
+        const realTxs = state.transactions.filter((t) => !t.isDemo);
+        const realRecs = state.recurring.filter((r) => !r.isDemo);
+        const usedAccIds = new Set([...realTxs, ...realRecs].map((x) => x.accountId).filter(Boolean));
+        const usedCatIds = new Set([...realTxs, ...realRecs].map((x) => x.categoryId).filter(Boolean));
+        for (const a of (state.accounts || []).filter((x) => x.isDemo && !usedAccIds.has(x.id))) {
+          await FinApp.db.remove('accounts', a.id);
+        }
+        for (const c of (state.categories || []).filter((x) => x.isDemo && !usedCatIds.has(x.id))) {
+          await FinApp.db.remove('categories', c.id);
+        }
+
         const remainingInvs = (state.investments || []).filter((i) => !i.isDemo);
         await FinApp.db.putSetting('investments-config', remainingInvs);
+
+        // Restore real budgets & reserve config if backed up before demo mode
+        const backup = await FinApp.db.getSetting('demo-backup-config', null);
+        if (backup && typeof backup === 'object') {
+          await Promise.all([
+            FinApp.db.putSetting('budgets-config', backup.budgets || {}),
+            FinApp.db.putSetting('reserve-config', backup.reserveConfig || { targetAmount: 0, autoMonths: 6, initialBalance: 0 }),
+            FinApp.db.remove('settings', 'demo-backup-config')
+          ]);
+        } else {
+          // Legacy fallback: clear demo defaults only if they still match untouched demo presets
+          const demoBudgetsJson = JSON.stringify(FinApp.buildDemoBudgets());
+          const demoReserveJson = JSON.stringify(FinApp.buildDemoReserveConfig());
+          if (JSON.stringify(state.budgets || {}) === demoBudgetsJson) {
+            await FinApp.db.putSetting('budgets-config', {});
+          }
+          if (JSON.stringify(state.reserveConfig || {}) === demoReserveJson) {
+            await FinApp.db.putSetting('reserve-config', { targetAmount: 0, autoMonths: 6, initialBalance: 0 });
+          }
+        }
+
         await reloadData();
         render();
-        showToast('Dados de exemplo removidos.');
+        showToast('Dados de exemplo removidos e configurações restauradas.');
       } else if (action === 'migrate-local-to-cloud') {
         if (!state.pendingLocalMigration || !state.user) return;
         try {
@@ -3080,7 +3144,7 @@
     }
   }
 
-  const APP_VERSION = '77';
+  const APP_VERSION = '78';
   const SEEN_VERSION_KEY = 'jr_finance_seen_version';
   let splashStartedAt = 0;
   let splashTimer = null;
