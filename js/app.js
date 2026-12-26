@@ -3373,7 +3373,7 @@
     }
   }
 
-  const APP_VERSION = '87';
+  const APP_VERSION = '88';
   const SEEN_VERSION_KEY = 'jr_finance_seen_version';
   let splashStartedAt = 0;
   let splashTimer = null;
@@ -4079,6 +4079,10 @@
         );
       } else if (event.data && event.data.type === 'PUSH_RECEIVED') {
         loadNotifications();
+      } else if (event.data && event.data.type === 'OPEN_NOTIFICATIONS') {
+        if (state.user && (!els.authScreen || els.authScreen.hidden)) {
+          openNotificationsModal();
+        }
       }
     });
 
@@ -4394,6 +4398,16 @@
         setupAutoPushSubscription();
         updateWelcomeSplashName();
         finishWelcomeSplash(4600);
+        try {
+          const qs = new URLSearchParams(window.location.search);
+          if (qs.get('openNotifications') === '1') {
+            qs.delete('openNotifications');
+            const cleanSearch = qs.toString();
+            window.history.replaceState(null, '', window.location.pathname + (cleanSearch ? `?${cleanSearch}` : '') + window.location.hash);
+            hideWelcomeSplashImmediate();
+            openNotificationsModal();
+          }
+        } catch (_) {}
       } else {
         hideWelcomeSplashImmediate();
       }

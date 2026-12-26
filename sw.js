@@ -1,4 +1,4 @@
-const APP_VERSION = '87';
+const APP_VERSION = '88';
 const CACHE_NAME = `jr-finance-v${APP_VERSION}`;
 const ASSETS = [
   './',
@@ -74,6 +74,7 @@ self.addEventListener('fetch', (event) => {
             if (res && res.status === 200) cache.put(req, res.clone());
             return res;
           }).catch(() => cached || new Response('', { status: 503 }));
+          event.waitUntil(networkPromise);
           return cached || networkPromise;
         })
       )
@@ -155,15 +156,25 @@ self.addEventListener('push', (event) => {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const rawUrl = (event.notification.data && event.notification.data.url) || './index.html';
-  const targetUrl = new URL(rawUrl, self.registration.scope).href;
+  const target = new URL(rawUrl, self.registration.scope);
+  target.searchParams.set('openNotifications', '1');
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
       for (const client of clientList) {
         if (client.url && client.url.startsWith(self.registration.scope) && 'focus' in client) {
-          return client.focus();
+          return client.focus().then((focused) => {
+            const c = focused || client;
+            if (c && c.postMessage) c.postMessage({ type: 'OPEN_NOTIFICATIONS' });
+            return c;
+          });
         }
       }
-      if (self.clients.openWindow) return self.clients.openWindow(targetUrl);
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(target.href).then((opened) => {
+          if (opened && opened.postMessage) opened.postMessage({ type: 'OPEN_NOTIFICATIONS' });
+          return opened;
+        });
+      }
     })
   );
 });
