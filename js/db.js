@@ -8,6 +8,8 @@
   const RECURRING_LS_KEY = 'financas_azul_recurring_sidecar_v1';
   const PENDING_SYNC_KEY = 'jr_finance_pending_sync_v1';
   const PENDING_SEQ_KEY = 'jr_finance_pending_seq_v1';
+  const SYNC_LOCK_NAME = 'jr-finance-sync-lock-v1';
+  const SYNC_CHANNEL_NAME = 'jr-finance-db-sync-v1';
 
   let dbInstance = null;
   let useFallback = false;
@@ -17,6 +19,45 @@
   let localWriteCounter = 0;
   let pendingSeq = 0;
   let flushPromise = null;
+  let localSyncChain = Promise.resolve();
+  let memoryPendingQueue = null;
+  let lastQuotaWarnAt = 0;
+  let syncChannel = null;
+
+  try {
+    if (typeof BroadcastChannel !== 'undefined') {
+      syncChannel = new BroadcastChannel(SYNC_CHANNEL_NAME);
+      syncChannel.onmessage = (ev) => {
+        if (ev && ev.data && ev.data.type === 'db-changed') {
+          localWriteCounter++;
+        }
+      };
+    }
+  } catch (_) {}
+
+  function notifyOtherTabs() {
+    if (!syncChannel) return;
+    try { syncChannel.postMessage({ type: 'db-changed', at: Date.now() }); } catch (_) {}
+  }
+
+  function withSyncLock(fn) {
+    if (typeof navigator !== 'undefined' && navigator.locks && typeof navigator.locks.request === 'function') {
+      return navigator.locks.request(SYNC_LOCK_NAME, { mode: 'exclusive' }, () => fn());
+    }
+    const next = localSyncChain.then(() => fn(), () => fn());
+    localSyncChain = next.catch(() => {});
+    return next;
+  }
+
+  function isQuotaError(err) {
+    if (!err) return false;
+    return (
+      err.name === 'QuotaExceededError' ||
+      err.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+      err.code === 22 ||
+      err.code === 1014
+    );
+  }
 
   try {
     pendingSeq = Number(localStorage.getItem(PENDING_SEQ_KEY) || 0) || 0;
@@ -33,6 +74,9 @@
   }
 
   function readPendingQueue() {
+    if (Array.isArray(memoryPendingQueue)) {
+      return memoryPendingQueue.slice();
+    }
     try {
       const raw = localStorage.getItem(PENDING_SYNC_KEY);
       if (raw) {
@@ -44,10 +88,26 @@
   }
 
   function writePendingQueue(list) {
+    const cleanList = Array.isArray(list) ? list : [];
     try {
-      if (list && list.length) localStorage.setItem(PENDING_SYNC_KEY, JSON.stringify(list));
+      if (cleanList.length) localStorage.setItem(PENDING_SYNC_KEY, JSON.stringify(cleanList));
       else localStorage.removeItem(PENDING_SYNC_KEY);
-    } catch (_) {}
+      memoryPendingQueue = null;
+      return true;
+    } catch (err) {
+      if (isQuotaError(err)) {
+        // Keep queue in memory so current session can still flush when online, and warn the user explicitly!
+        memoryPendingQueue = cleanList.length ? cleanList.slice() : null;
+        const now = Date.now();
+        if (now - lastQuotaWarnAt > 8000) {
+          lastQuotaWarnAt = now;
+          const qErr = new Error('Armazenamento local cheio (QuotaExceededError). Conecte-se à internet antes de fechar esta aba para não perder alterações pendentes.');
+          qErr.name = 'QuotaExceededError';
+          notifyCloudError(qErr);
+        }
+      }
+      return false;
+    }
   }
 
   function enqueuePendingOp(op) {
@@ -100,10 +160,14 @@
   async function flushPendingSync(notifyOnErr) {
     if (!cloudSyncEnabled || !FinApp.cloud) return false;
     if (flushPromise) return flushPromise;
-    flushPromise = (async () => {
+    flushPromise = withSyncLock(async () => {
+      let flushedAny = false;
       while (cloudSyncEnabled && FinApp.cloud) {
         const queue = readPendingQueue().slice().sort((a, b) => (a.seq || 0) - (b.seq || 0));
-        if (!queue.length) return true;
+        if (!queue.length) {
+          if (flushedAny) notifyOtherTabs();
+          return true;
+        }
         let i = 0;
         while (i < queue.length) {
           const cur = queue[i];
@@ -111,10 +175,12 @@
             if (cur.op === 'clear') {
               await FinApp.cloud.clearStore(cur.store);
               ackPendingOps(cur.store, ['__ALL__'], cur.seq);
+              flushedAny = true;
               i++;
             } else if (cur.op === 'delete') {
               await FinApp.cloud.deleteRecord(cur.store, cur.id);
               ackPendingOps(cur.store, [cur.id], cur.seq);
+              flushedAny = true;
               i++;
             } else if (cur.op === 'upsert') {
               const batch = [cur];
@@ -128,6 +194,7 @@
               const items = batch.map((b) => b.item).filter(Boolean);
               await FinApp.cloud.upsertRecords(cur.store, items);
               for (const b of batch) ackPendingOps(b.store, [b.id], b.seq);
+              flushedAny = true;
               i += batch.length;
             } else {
               ackPendingOps(cur.store, [cur.id], cur.seq);
@@ -140,8 +207,9 @@
           }
         }
       }
+      if (flushedAny) notifyOtherTabs();
       return !hasPendingSync();
-    })();
+    });
     try {
       return await flushPromise;
     } finally {
@@ -466,20 +534,23 @@
   }
 
   async function replaceLocalAll(grouped) {
-    await Promise.all([
-      clearLocal('transactions'),
-      clearLocal('categories'),
-      clearLocal('accounts'),
-      clearLocal('recurring'),
-      clearLocal('settings')
-    ]);
-    const tasks = [];
-    if (grouped.categories && grouped.categories.length) tasks.push(putManyLocal('categories', grouped.categories));
-    if (grouped.accounts && grouped.accounts.length) tasks.push(putManyLocal('accounts', grouped.accounts));
-    if (grouped.transactions && grouped.transactions.length) tasks.push(putManyLocal('transactions', grouped.transactions));
-    if (grouped.recurring && grouped.recurring.length) tasks.push(putManyLocal('recurring', grouped.recurring));
-    if (grouped.settings && grouped.settings.length) tasks.push(putManyLocal('settings', grouped.settings));
-    await Promise.all(tasks);
+    return withSyncLock(async () => {
+      await Promise.all([
+        clearLocal('transactions'),
+        clearLocal('categories'),
+        clearLocal('accounts'),
+        clearLocal('recurring'),
+        clearLocal('settings')
+      ]);
+      const tasks = [];
+      if (grouped.categories && grouped.categories.length) tasks.push(putManyLocal('categories', grouped.categories));
+      if (grouped.accounts && grouped.accounts.length) tasks.push(putManyLocal('accounts', grouped.accounts));
+      if (grouped.transactions && grouped.transactions.length) tasks.push(putManyLocal('transactions', grouped.transactions));
+      if (grouped.recurring && grouped.recurring.length) tasks.push(putManyLocal('recurring', grouped.recurring));
+      if (grouped.settings && grouped.settings.length) tasks.push(putManyLocal('settings', grouped.settings));
+      await Promise.all(tasks);
+      notifyOtherTabs();
+    });
   }
 
   async function pushSnapshotToCloud(snap) {
