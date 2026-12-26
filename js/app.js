@@ -1513,8 +1513,13 @@
         <form class="form-stack" id="imp-review-form">
           <p class="small-note">
             Destino: <strong>${esc(acc.name)}</strong> (${isCreditInvoice ? 'Fatura de cartão' : 'Extrato de conta'}).
-            ${dupCount > 0 ? `<br><strong>${dupCount}</strong> ${dupCount === 1 ? 'item já existe e foi desmarcado.' : 'itens já existem e foram desmarcados.'}` : ''}
+            <span id="imp-dup-note">${dupCount > 0 ? `<br><strong>${dupCount}</strong> ${dupCount === 1 ? 'item já existe e foi desmarcado.' : 'itens já existem e foram desmarcados.'}` : ''}</span>
           </p>
+
+          <label class="checkbox-row">
+            <input id="imp-mark-paid" type="checkbox" ${isCreditInvoice ? '' : 'checked'} />
+            <span>${isCreditInvoice ? 'Marcar itens como já pagos (fatura já quitada)' : 'Marcar lançamentos até hoje como pagos/recebidos'}</span>
+          </label>
 
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button type="button" class="btn btn-secondary btn-sm" id="btn-imp-toggle-all">Marcar / Desmarcar todos</button>
@@ -1523,11 +1528,11 @@
 
           <div class="import-preview-list" id="imp-preview-list">
             ${rows.map((r) => `
-              <div class="import-row ${r.isDup ? 'dup' : ''}">
+              <div class="import-row ${r.isDup ? 'dup' : ''}" data-imp-row="${r.idx}">
                 <div class="import-row-top">
                   <input type="checkbox" data-imp-chk="${r.idx}" ${r.checked ? 'checked' : ''} />
                   <span class="import-row-desc" title="${esc(r.description)}">${esc(r.description)}</span>
-                  ${r.isDup ? `<span class="dup-pill">Já existe</span>` : ''}
+                  <span class="dup-pill" data-imp-dup="${r.idx}" ${r.isDup ? '' : 'hidden'}>Já existe</span>
                 </div>
                 <div class="import-row-bottom">
                   <span class="text-muted">${FinApp.formatDateBR(r.date)}</span>
@@ -1549,6 +1554,7 @@
 
       const form = document.getElementById('imp-review-form');
       const saveBtn = document.getElementById('btn-imp-save');
+      const dupNote = document.getElementById('imp-dup-note');
       const updateBtnCount = () => {
         const count = form.querySelectorAll('[data-imp-chk]:checked').length;
         saveBtn.textContent = count > 0 ? `Importar ${count} ${count === 1 ? 'item' : 'itens'}` : 'Nenhum selecionado';
@@ -1564,9 +1570,18 @@
         updateBtnCount();
       });
       document.getElementById('btn-imp-flip').addEventListener('click', () => {
+        let nextDupCount = 0;
         rows.forEach((r) => {
           r.type = r.type === 'income' ? 'expense' : 'income';
           r.categoryId = FinApp.importer.suggestCategoryId(r.description, r.type, state.categories);
+          r.isDup = existingSigs.has(sig(r));
+          if (r.isDup) nextDupCount++;
+          const rowEl = form.querySelector(`[data-imp-row="${r.idx}"]`);
+          if (rowEl) rowEl.classList.toggle('dup', r.isDup);
+          const dupEl = form.querySelector(`[data-imp-dup="${r.idx}"]`);
+          if (dupEl) dupEl.hidden = !r.isDup;
+          const chk = form.querySelector(`[data-imp-chk="${r.idx}"]`);
+          if (chk) chk.checked = !r.isDup;
           const sel = form.querySelector(`[data-imp-cat="${r.idx}"]`);
           if (sel) sel.innerHTML = buildCatOpts(r.type, r.categoryId);
           const amt = form.querySelector(`[data-imp-amt="${r.idx}"]`);
@@ -1575,6 +1590,12 @@
             amt.textContent = `${r.type === 'income' ? '+' : '-'}${FinApp.formatBRL(r.amount)}`;
           }
         });
+        if (dupNote) {
+          dupNote.innerHTML = nextDupCount > 0
+            ? `<br><strong>${nextDupCount}</strong> ${nextDupCount === 1 ? 'item já existe e foi desmarcado.' : 'itens já existem e foram desmarcados.'}`
+            : '';
+        }
+        updateBtnCount();
         showToast('Sinais invertidos (entradas ↔ saídas).');
       });
 
@@ -1582,6 +1603,8 @@
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
         if (impSaving) return;
+        const todayIso = FinApp.todayISO();
+        const markPaid = Boolean(document.getElementById('imp-mark-paid') && document.getElementById('imp-mark-paid').checked);
         const toInsert = [];
         rows.forEach((r) => {
           const chk = form.querySelector(`[data-imp-chk="${r.idx}"]`);
@@ -1596,7 +1619,7 @@
             categoryId: catSel ? catSel.value : r.categoryId,
             accountId: acc.id,
             paymentMethod: r.paymentMethod,
-            paid: true,
+            paid: markPaid && (!r.date || r.date <= todayIso),
             notes: `Importado de ${file.name}`,
             isDemo: false,
             createdAt: Date.now() + r.idx
@@ -3003,7 +3026,7 @@
     }
   }
 
-  const APP_VERSION = '72';
+  const APP_VERSION = '73';
   const SEEN_VERSION_KEY = 'jr_finance_seen_version';
   let splashStartedAt = 0;
   let splashTimer = null;
