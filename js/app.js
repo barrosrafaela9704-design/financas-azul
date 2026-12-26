@@ -242,9 +242,12 @@
         const sampleName = chosen
           ? (chosen.name || chosen.firstName || 'Janaína')
           : ((state.userProfile && state.userProfile.name) || 'Janaína');
+        const sampleProfile = chosen
+          ? { sex: chosen.sex || '', greeting: chosen.greeting || '' }
+          : state.userProfile;
         const sampleGreeting = FinApp.resolveGreeting
-          ? FinApp.resolveGreeting(state.userProfile, sampleName)
-          : ((state.userProfile && state.userProfile.greeting) || 'Olá');
+          ? FinApp.resolveGreeting(sampleProfile, sampleName)
+          : ((sampleProfile && sampleProfile.greeting) || 'Olá');
         const rawT = (titleInput && titleInput.value.trim()) || '{nome}, Feliz Natal! 🎄';
         const rawB = (bodyInput && bodyInput.value.trim()) || 'Que sua carteira esteja cheia de conquistas!';
         prevTitle.textContent = FinApp.push.personalizeText(rawT, sampleName, sampleGreeting) || 'Novo aviso';
@@ -867,11 +870,13 @@
       );
       const [y, m] = monthKey.split('-').map(Number);
       const lastDay = new Date(y, m, 0).getDate();
+      const todayIso = FinApp.todayISO();
       const toInsert = [];
 
       for (const r of rulesToLaunch) {
         if (existingIds.has(r.id)) continue;
         const day = Math.min(r.dayOfMonth || 1, lastDay);
+        const txDate = `${monthKey}-${String(day).padStart(2, '0')}`;
         toInsert.push({
           id: FinApp.uid('tx'),
           type: r.type,
@@ -881,8 +886,8 @@
           accountId: r.accountId,
           paymentMethod: r.paymentMethod || (r.type === 'income' ? 'transfer' : 'pix'),
           recurringId: r.id,
-          date: `${monthKey}-${String(day).padStart(2, '0')}`,
-          paid: r.type === 'income' ? true : false,
+          date: txDate,
+          paid: r.type === 'income' ? (txDate <= todayIso) : false,
           notes: 'Lançado pelas contas fixas',
           isDemo: false,
           createdAt: Date.now()
@@ -3368,7 +3373,7 @@
     }
   }
 
-  const APP_VERSION = '86';
+  const APP_VERSION = '87';
   const SEEN_VERSION_KEY = 'jr_finance_seen_version';
   let splashStartedAt = 0;
   let splashTimer = null;

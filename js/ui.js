@@ -1679,6 +1679,20 @@
                 </div>
                 <span>PDF</span>
               </button>
+              <button class="setting-btn" data-action="export-backup">
+                <div>
+                  Exportar backup (JSON)
+                  <small>Baixe uma cópia de segurança com todos os seus dados</small>
+                </div>
+                <span>↓</span>
+              </button>
+              <button class="setting-btn" data-action="import-backup">
+                <div>
+                  Importar backup (JSON)
+                  <small>Restaure seus lançamentos, contas e configurações</small>
+                </div>
+                <span>↑</span>
+              </button>
               <button class="setting-btn" data-action="load-demo">
                 <div>
                   Carregar dados de exemplo
@@ -1714,6 +1728,7 @@
             <div class="account-compact-actions" style="margin-top:8px">
               <button class="acc-mini-btn" data-action="edit-profile">${FinApp.UI_ICONS.edit} Perfil</button>
               <button class="acc-mini-btn" data-action="sync-now">↻ Sincronizar</button>
+              ${FinApp.push && FinApp.push.isSupported && FinApp.push.isSupported() && FinApp.push.isConfigured && FinApp.push.isConfigured() ? `<button class="acc-mini-btn" data-action="toggle-push">${state.pushSubscribed ? 'Avisos: ON' : 'Ativar avisos'}</button>` : ''}
               ${state.pendingLocalMigration ? `<button class="acc-mini-btn primary" data-action="migrate-local-to-cloud">↑ Enviar local</button>` : ''}
               <button class="acc-mini-btn danger" data-action="logout">Sair</button>
             </div>
