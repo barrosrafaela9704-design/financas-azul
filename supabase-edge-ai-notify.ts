@@ -3,7 +3,7 @@
 // Envia via Web Push (tela bloqueada) E salva no sino dentro do app (public.app_notifications).
 //
 // No Supabase Dashboard: Edge Functions -> Deploy a new function -> Via Editor
-// Nome da função: ai-notify
+// Slug canônico da função: swift-worker (mesmo slug da URL em supabase-ai-notify-cron.sql)
 //
 // Secrets usados (já existentes + 1 opcional para o cron):
 //   VAPID_PUBLIC_KEY  = já configurado
@@ -219,11 +219,13 @@ Deno.serve(async (req) => {
           .order('user_id', { ascending: true })
           .order('id', { ascending: true })
           .range(offset, offset + 999);
-        // On non-Mondays, we only need yesterday/today/tomorrow! On Mondays, include current month too.
+        // On non-Mondays, we only need yesterday/today/tomorrow! On Mondays, include current month via indexable range.
         if (today.weekday !== 'Mon') {
           q = q.in('data->>date', [yesterday.iso, today.iso, tomorrow.iso]);
         } else {
-          q = q.or(`data->>date.in.(${yesterday.iso},${today.iso},${tomorrow.iso}),data->>date.like.${curMonth}%`);
+          const monthStart = `${curMonth}-01`;
+          const monthEnd = `${curMonth}-31`;
+          q = q.or(`data->>date.in.(${yesterday.iso},${today.iso},${tomorrow.iso}),and(data->>date.gte.${monthStart},data->>date.lte.${monthEnd})`);
         }
         const { data, error } = await q;
         if (error) throw error;
@@ -276,6 +278,7 @@ Deno.serve(async (req) => {
           .from('ai_notification_log')
           .select('user_id, kind')
           .eq('sent_date', today.iso)
+          .order('id', { ascending: true })
           .range(offset, offset + 999);
         if (error) throw error;
         if (!data || !data.length) break;
@@ -480,7 +483,17 @@ Deno.serve(async (req) => {
     }
 
     if (staleIds.length && !dryRun) {
-      await adminClient.from('push_subscriptions').delete().in('id', staleIds);
+      const DELETE_BATCH = 100;
+      for (let i = 0; i < staleIds.length; i += DELETE_BATCH) {
+        const chunk = staleIds.slice(i, i + DELETE_BATCH);
+        const { error: delErr } = await adminClient
+          .from('push_subscriptions')
+          .delete()
+          .in('id', chunk);
+        if (delErr) {
+          console.error('[ai-notify] Falha ao remover inscrições expiradas:', delErr.code, delErr.message);
+        }
+      }
     }
 
     return new Response(

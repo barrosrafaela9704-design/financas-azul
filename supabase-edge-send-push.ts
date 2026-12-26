@@ -352,47 +352,63 @@ Deno.serve(async (req) => {
     let sent = 0;
     let lastError = '';
     const staleIds: string[] = [];
+    const PUSH_CONCURRENCY = 10;
 
+    let nextIdx = 0;
+    const workerCount = Math.min(PUSH_CONCURRENCY, subs.length);
     await Promise.all(
-      subs.map(async (sub) => {
-        const prof = profilesMap.get(sub.user_id);
-        const meta = fallbackMeta.get(sub.user_id);
-        const firstName = (prof && prof.firstName) || (meta && meta.firstName) || '';
-        const sex = (prof && prof.sex) || (meta && meta.sex) || '';
-        const greeting = resolveGreeting({ sex, greeting: prof && prof.greeting }, firstName);
+      Array.from({ length: workerCount }, async () => {
+        while (nextIdx < subs.length) {
+          const sub = subs[nextIdx++];
+          const prof = profilesMap.get(sub.user_id);
+          const meta = fallbackMeta.get(sub.user_id);
+          const firstName = (prof && prof.firstName) || (meta && meta.firstName) || '';
+          const sex = (prof && prof.sex) || (meta && meta.sex) || '';
+          const greeting = resolveGreeting({ sex, greeting: prof && prof.greeting }, firstName);
 
-        const personalTitle = personalizeText(titleTemplate, firstName, greeting, spMonth) || 'Novo aviso';
-        const personalBody = personalizeText(bodyTemplate, firstName, greeting, spMonth);
+          const personalTitle = personalizeText(titleTemplate, firstName, greeting, spMonth) || 'Novo aviso';
+          const personalBody = personalizeText(bodyTemplate, firstName, greeting, spMonth);
 
-        const payload = JSON.stringify({
-          title: personalTitle,
-          body: personalBody,
-          url: './index.html',
-          tag: `jr-finance-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
-        });
+          const payload = JSON.stringify({
+            title: personalTitle,
+            body: personalBody,
+            url: './index.html',
+            tag: `jr-finance-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+          });
 
-        try {
-          await webpush.sendNotification(
-            {
-              endpoint: sub.endpoint,
-              keys: { p256dh: sub.p256dh, auth: sub.auth }
-            },
-            payload
-          );
-          sent++;
-        } catch (err) {
-          const e = err as { statusCode?: number; body?: string; message?: string };
-          const statusCode = e?.statusCode;
-          lastError = `${statusCode || 'ERR'}: ${e?.body || e?.message || 'Falha ao enviar'}`.slice(0, 140);
-          if (statusCode === 404 || statusCode === 410) {
-            staleIds.push(sub.id);
+          try {
+            await webpush.sendNotification(
+              {
+                endpoint: sub.endpoint,
+                keys: { p256dh: sub.p256dh, auth: sub.auth }
+              },
+              payload
+            );
+            sent++;
+          } catch (err) {
+            const e = err as { statusCode?: number; body?: string; message?: string };
+            const statusCode = e?.statusCode;
+            lastError = `${statusCode || 'ERR'}: ${e?.body || e?.message || 'Falha ao enviar'}`.slice(0, 140);
+            if (statusCode === 404 || statusCode === 410) {
+              staleIds.push(sub.id);
+            }
           }
         }
       })
     );
 
     if (staleIds.length) {
-      await adminClient.from('push_subscriptions').delete().in('id', staleIds);
+      const DELETE_BATCH = 100;
+      for (let i = 0; i < staleIds.length; i += DELETE_BATCH) {
+        const chunk = staleIds.slice(i, i + DELETE_BATCH);
+        const { error: delErr } = await adminClient
+          .from('push_subscriptions')
+          .delete()
+          .in('id', chunk);
+        if (delErr) {
+          console.error('[send-push] Falha ao remover inscrições expiradas:', delErr.code, delErr.message);
+        }
+      }
     }
 
     return new Response(

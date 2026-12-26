@@ -4,7 +4,7 @@
 -- IMPORTANTE ANTES DE RODAR:
 --   1. Em Edge Functions -> Secrets, crie um Secret chamado: CRON_SECRET
 --      (invente uma senha longa exclusiva para o app, ex.: jr_finance_auto_2026_x9k2)
---   2. Nas Settings da Edge Function "swift-worker" (ai-notify), deixe "Verify JWT" DESLIGADO (OFF)
+--   2. Nas Settings da Edge Function "swift-worker", deixe "Verify JWT" DESLIGADO (OFF)
 --      pois a autenticação do cron é feita pelo header x-cron-secret.
 --   3. (Recomendado) Salve a mesma senha no Supabase Vault com o nome 'jr_cron_secret'
 --      ou substitua SUA_SENHA_CRON_SECRET abaixo.
