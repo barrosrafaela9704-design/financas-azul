@@ -746,34 +746,52 @@
      Tab 3: Contas & Cartões (Roxo) — com Faturas / Parcelas Mês a Mês!
      ====================================================================== */
   function buildAccountMonths(transactions, accountId, baseMonth, pinnedMonth) {
-    // Only start from the earliest month that actually has data for this card/loan
-    // (or the currently viewed/pinned month) — no useless empty Jan–Nov clutter!
+    // Collect actual months with data for this card/loan so long histories (or 60x plans) never hide months
+    const txMonths = new Set();
     let earliestMk = null;
     let latestMk = null;
     for (const tx of transactions) {
       if (tx.accountId === accountId && tx.date && /^\d{4}-\d{2}/.test(tx.date)) {
         const mk = tx.date.slice(0, 7);
+        txMonths.add(mk);
         if (!earliestMk || mk < earliestMk) earliestMk = mk;
         if (!latestMk || mk > latestMk) latestMk = mk;
       }
     }
 
+    const validPinned = pinnedMonth && /^\d{4}-\d{2}$/.test(pinnedMonth) ? pinnedMonth : null;
+    const anchor = validPinned || baseMonth;
+
     let startMk = baseMonth;
     if (earliestMk && earliestMk < startMk) startMk = earliestMk;
-    if (pinnedMonth && /^\d{4}-\d{2}$/.test(pinnedMonth) && pinnedMonth < startMk) startMk = pinnedMonth;
+    if (validPinned && validPinned < startMk) startMk = validPinned;
 
     let endMk = FinApp.shiftMonth(baseMonth, 5);
     if (latestMk && latestMk > endMk) endMk = latestMk;
-    if (pinnedMonth && /^\d{4}-\d{2}$/.test(pinnedMonth) && pinnedMonth > endMk) endMk = pinnedMonth;
+    if (validPinned && validPinned > endMk) endMk = validPinned;
 
-    // Build continuous range (capped at 48 months as safety guard)
-    const months = [];
+    // Build continuous range up to 72 months (covers 60x financing + 12 months history)
+    const continuous = [];
     let cur = startMk;
-    for (let i = 0; i < 48 && cur <= endMk; i++) {
-      months.push(cur);
+    while (continuous.length < 72 && cur <= endMk) {
+      continuous.push(cur);
       cur = FinApp.shiftMonth(cur, 1);
     }
-    return months;
+    if (cur > endMk) return continuous;
+
+    // For histories longer than 72 months, anchor a continuous window around currentMonth/pinnedMonth
+    // (12 months back + 60 months forward) and include any actual data/base/pinned months outside it
+    const merged = new Set(txMonths);
+    merged.add(baseMonth);
+    if (validPinned) merged.add(validPinned);
+    const winStart = FinApp.shiftMonth(anchor, -12);
+    const winEnd = FinApp.shiftMonth(anchor, 60);
+    let w = winStart;
+    for (let i = 0; i <= 72 && w <= winEnd; i++) {
+      merged.add(w);
+      w = FinApp.shiftMonth(w, 1);
+    }
+    return Array.from(merged).sort();
   }
 
   function renderContas(state) {

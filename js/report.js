@@ -368,15 +368,31 @@
       .filter((t) => t.type === 'expense' && !t.paid)
       .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
 
-    // Active installments in current month + remaining total from series
+    // Active installments in current month + real remaining total from unpaid items in each group
+    const groupSibs = new Map();
+    for (const tx of state.transactions) {
+      if (tx.type !== 'expense' || !tx.installmentGroupId) continue;
+      if (!groupSibs.has(tx.installmentGroupId)) groupSibs.set(tx.installmentGroupId, []);
+      groupSibs.get(tx.installmentGroupId).push(tx);
+    }
+
     const installmentItems = monthTxs
       .filter((t) => t.type === 'expense' && Number(t.installmentTotal) > 1)
       .map((t) => {
         const cur = Number(t.installmentNumber) || 1;
         const tot = Number(t.installmentTotal) || 1;
         const amt = toAmt(t.amount);
-        const remainingCount = Math.max(0, tot - cur + (t.paid ? 0 : 1));
-        const remainingAmt = Math.round(remainingCount * amt * 100) / 100;
+        const sibs = t.installmentGroupId ? groupSibs.get(t.installmentGroupId) : null;
+        let remainingCount;
+        let remainingAmt;
+        if (sibs && sibs.length) {
+          const unpaidSibs = sibs.filter((s) => !s.paid);
+          remainingCount = unpaidSibs.length;
+          remainingAmt = Math.round(unpaidSibs.reduce((sum, s) => sum + toAmt(s.amount), 0) * 100) / 100;
+        } else {
+          remainingCount = Math.max(0, tot - cur + (t.paid ? 0 : 1));
+          remainingAmt = Math.round(remainingCount * amt * 100) / 100;
+        }
         return {
           tx: t,
           name: t.description || findCat(t.categoryId).name,
