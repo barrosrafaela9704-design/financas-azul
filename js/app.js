@@ -2094,6 +2094,13 @@
     }
   }
 
+  function stopSessionRefreshTimer() {
+    if (sessionRefreshTimer) {
+      clearInterval(sessionRefreshTimer);
+      sessionRefreshTimer = null;
+    }
+  }
+
   async function enterCloudSession(session, opts) {
     const instantLocal = Boolean(opts && opts.instantLocal);
     state.user = session.user;
@@ -2106,9 +2113,21 @@
 
     const finalizeSessionUI = async () => {
       hideAuthScreen();
-      if (sessionRefreshTimer) clearInterval(sessionRefreshTimer);
+      stopSessionRefreshTimer();
       sessionRefreshTimer = setInterval(() => {
-        if (state.user && FinApp.cloud) FinApp.cloud.ensureValidSession().catch(() => {});
+        if (state.user && FinApp.cloud) {
+          FinApp.cloud.ensureValidSession()
+            .then((fresh) => {
+              if (!fresh && state.user) {
+                stopSessionRefreshTimer();
+                state.user = null;
+                FinApp.db.setCloudSync(false);
+                showAuthScreen('login');
+                showToast('Sua sessão expirou. Entre novamente.');
+              }
+            })
+            .catch(() => {});
+        }
       }, 20 * 60 * 1000);
       await reloadData();
       try {
@@ -2141,9 +2160,11 @@
       FinApp.cloud.ensureValidSession()
         .then((freshSession) => {
           if (!freshSession) {
+            stopSessionRefreshTimer();
             state.user = null;
             FinApp.db.setCloudSync(false);
             showAuthScreen('login');
+            showToast('Sua sessão expirou. Entre novamente.');
             return false;
           }
           return syncCloudForSession(freshSession, { background: true });
@@ -2156,18 +2177,21 @@
           }
         })
         .catch(() => {});
-      return;
+      return true;
     }
 
     const ok = await syncCloudForSession(session, { background: false });
     if (!ok && prevUid && prevUid !== session.user.id) {
+      stopSessionRefreshTimer();
+      if (FinApp.cloud && FinApp.cloud.clearLocalSession) FinApp.cloud.clearLocalSession();
       state.user = null;
       FinApp.db.setCloudSync(false);
       showAuthScreen('login');
       showToast('Não foi possível carregar sua conta agora. Verifique a internet e tente novamente.');
-      return;
+      return false;
     }
     await finalizeSessionUI();
+    return true;
   }
 
   function bindAuthEvents() {
@@ -2246,7 +2270,11 @@
       try {
         if (authMode === 'login') {
           const session = await FinApp.cloud.signIn(email, password);
-          await enterCloudSession(session);
+          const entered = await enterCloudSession(session);
+          if (!entered) {
+            showAuthMsg('error', 'Não foi possível carregar sua conta agora. Verifique a internet e tente novamente.');
+            return;
+          }
           setupAutoPushSubscription();
           showWelcomeSplash();
           showToast('Bem-vindo(a)!');
@@ -2259,7 +2287,11 @@
             try { localStorage.setItem('jr_finance_pending_profile', JSON.stringify({ email: email.toLowerCase(), sex: sexVal, greeting: autoGreeting, name: fullName })); } catch (_) {}
             showAuthMsg('success', 'Conta criada! Verifique seu e-mail para confirmar o cadastro e depois clique em Entrar.');
           } else {
-            await enterCloudSession(result.session);
+            const entered = await enterCloudSession(result.session);
+            if (!entered) {
+              showAuthMsg('error', 'Conta criada, mas não foi possível sincronizar agora. Verifique a internet e entre novamente.');
+              return;
+            }
             setupAutoPushSubscription();
             if (fullName || sexVal) {
               const prof = { sex: sexVal, greeting: autoGreeting, name: fullName };
@@ -3144,7 +3176,7 @@
     }
   }
 
-  const APP_VERSION = '78';
+  const APP_VERSION = '79';
   const SEEN_VERSION_KEY = 'jr_finance_seen_version';
   let splashStartedAt = 0;
   let splashTimer = null;
@@ -4139,10 +4171,14 @@
     } catch (_) {}
 
     if (storedSession && storedSession.user && storedSession.access_token) {
-      await enterCloudSession(storedSession, { instantLocal: true });
-      setupAutoPushSubscription();
-      updateWelcomeSplashName();
-      finishWelcomeSplash(4600);
+      const entered = await enterCloudSession(storedSession, { instantLocal: true });
+      if (entered) {
+        setupAutoPushSubscription();
+        updateWelcomeSplashName();
+        finishWelcomeSplash(4600);
+      } else {
+        hideWelcomeSplashImmediate();
+      }
     } else if (offlinePref && !(authRedirect && authRedirect.type === 'signup')) {
       state.offlineMode = true;
       await reloadData();

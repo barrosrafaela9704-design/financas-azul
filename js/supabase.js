@@ -272,25 +272,41 @@
     saveSession(null);
   }
 
-  async function restRequest(path, options) {
+  async function restRequest(path, options, _retried) {
+    const opts = options || {};
     const session = await ensureValidSession();
-    if (!session) throw new Error('Sessão expirada. Entre novamente.');
+    if (!session) {
+      const err = new Error('Sessão expirada. Entre novamente.');
+      err.status = 401;
+      throw err;
+    }
     const headers = {
       apikey: SUPABASE_PUBLISHABLE_KEY,
       Authorization: `Bearer ${session.access_token}`,
-      ...(options.headers || {})
+      ...(opts.headers || {})
     };
     const res = await fetchWithTimeout(`${SUPABASE_URL}/rest/v1${path}`, {
-      ...options,
+      ...opts,
       headers
     }, 15000);
+    if (res.status === 401 && !_retried) {
+      const refreshed = await refreshSession();
+      if (refreshed && refreshed.access_token) {
+        return await restRequest(path, opts, true);
+      }
+      const err = new Error('Sessão expirada. Entre novamente.');
+      err.status = 401;
+      throw err;
+    }
     if (res.status === 204) return null;
     const text = await res.text();
     let data = null;
     try { data = text ? JSON.parse(text) : null; } catch (_) {}
     if (!res.ok) {
       const msg = (data && (data.message || data.error_description || data.hint)) || `Erro ${res.status}`;
-      throw new Error(translateError(msg));
+      const err = new Error(translateError(msg));
+      err.status = res.status;
+      throw err;
     }
     return data;
   }
