@@ -423,7 +423,7 @@
     }
 
     // Deduplicate using date + exact amount + type + normalized description prefix
-    const sig = (t) => `${t.date}|${Number(t.amount).toFixed(2)}|${t.type}|${normalizeText(t.description).slice(0, 14)}`;
+    const sig = (t) => `${t.date}|${(FinApp.toAmount ? FinApp.toAmount(t.amount) : (Number(t.amount) || 0)).toFixed(2)}|${t.type}|${normalizeText(t.description).slice(0, 14)}`;
     const existingSigs = new Set((existingTxs || []).map(sig));
 
     return { rawItems, existingSigs, sig, isCreditInvoice };

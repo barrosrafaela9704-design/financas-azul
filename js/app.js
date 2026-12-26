@@ -1,6 +1,8 @@
 (function () {
   const FinApp = (window.FinApp = window.FinApp || {});
   const esc = FinApp.escapeHtml;
+  const toAmt = (v) => (FinApp.toAmount ? FinApp.toAmount(v) : (Number(v) || 0));
+  const fmtInputAmt = (v) => (FinApp.formatMoneyInput ? FinApp.formatMoneyInput(v) : (v ? String(v).replace('.', ',') : ''));
 
   const state = {
     tab: 'resumo',
@@ -102,17 +104,17 @@
     if (!Array.isArray(investmentsRaw)) {
       const deposited = transactions
         .filter((t) => t.categoryId === 'cat-reserva' && t.type === 'expense')
-        .reduce((s, t) => s + (Number(t.amount) || 0), 0);
+        .reduce((s, t) => s + toAmt(t.amount), 0);
       const withdrawn = transactions
         .filter((t) => t.categoryId === 'cat-resgate' && t.type === 'income')
-        .reduce((s, t) => s + (Number(t.amount) || 0), 0);
-      const carried = Math.max(0, (Number(state.reserveConfig.initialBalance) || 0) + deposited - withdrawn);
+        .reduce((s, t) => s + toAmt(t.amount), 0);
+      const carried = Math.max(0, toAmt(state.reserveConfig.initialBalance) + deposited - withdrawn);
       const fixedMonthly = state.recurring
         .filter((r) => r.active !== false && r.type === 'expense')
-        .reduce((s, r) => s + (Number(r.amount) || 0), 0);
+        .reduce((s, r) => s + toAmt(r.amount), 0);
       const autoTarget = fixedMonthly > 0 ? Math.round(fixedMonthly * (Number(state.reserveConfig.autoMonths) || 6) * 100) / 100 : 0;
-      const initialTarget = Number(state.reserveConfig.targetAmount) > 0
-        ? Number(state.reserveConfig.targetAmount)
+      const initialTarget = toAmt(state.reserveConfig.targetAmount) > 0
+        ? toAmt(state.reserveConfig.targetAmount)
         : (autoTarget || 6000);
       const seeded = [
         {
@@ -387,7 +389,7 @@
         <div class="field-row">
           <div class="field">
             <label for="tx-amount" id="tx-amount-label">Valor (R$)</label>
-            <input id="tx-amount" inputmode="decimal" placeholder="0,00" required value="${isEdit ? String(existing.amount).replace('.', ',') : ''}" />
+            <input id="tx-amount" inputmode="decimal" placeholder="0,00" required value="${isEdit ? fmtInputAmt(existing.amount) : ''}" />
           </div>
           <div class="field">
             <label for="tx-date">${!isEdit ? 'Data / 1ª parcela' : 'Data'}</label>
@@ -751,7 +753,7 @@
         <div class="field-row">
           <div class="field">
             <label for="rec-amount">Valor (R$)</label>
-            <input id="rec-amount" inputmode="decimal" required placeholder="0,00" value="${isEdit ? String(existing.amount).replace('.', ',') : ''}" />
+            <input id="rec-amount" inputmode="decimal" required placeholder="0,00" value="${isEdit ? fmtInputAmt(existing.amount) : ''}" />
           </div>
           <div class="field">
             <label for="rec-day">Dia do mês</label>
@@ -864,7 +866,7 @@
         toInsert.push({
           id: FinApp.uid('tx'),
           type: r.type,
-          amount: Number(r.amount) || 0,
+          amount: toAmt(r.amount),
           description: r.description,
           categoryId: r.categoryId,
           accountId: r.accountId,
@@ -1053,7 +1055,7 @@
         </div>
         <div class="field" id="cc-limit-field" ${curKind === 'credit' ? '' : 'hidden'}>
           <label for="cc-limit">Limite total do cartão (R$)</label>
-          <input id="cc-limit" inputmode="decimal" placeholder="Ex: 3000,00" value="${acc.limit ? String(acc.limit).replace('.', ',') : ''}" />
+          <input id="cc-limit" inputmode="decimal" placeholder="Ex: 3000,00" value="${fmtInputAmt(acc.limit)}" />
         </div>
         <div class="field-row" id="cc-dates-row" ${(curKind === 'credit' || curKind === 'loan') ? '' : 'hidden'}>
           <div class="field" id="cc-close-field" ${curKind === 'credit' ? '' : 'hidden'}>
@@ -1131,11 +1133,11 @@
         <div class="field-row">
           <div class="field">
             <label for="inv-current">Valor atual (R$)</label>
-            <input id="inv-current" inputmode="decimal" placeholder="0,00" value="${isEdit && existing.currentAmount ? String(existing.currentAmount).replace('.', ',') : ''}" />
+            <input id="inv-current" inputmode="decimal" placeholder="0,00" value="${isEdit ? fmtInputAmt(existing.currentAmount) : ''}" />
           </div>
           <div class="field">
             <label for="inv-target">Meta (R$ opcional)</label>
-            <input id="inv-target" inputmode="decimal" placeholder="Ex: 5000,00" value="${isEdit && existing.targetAmount ? String(existing.targetAmount).replace('.', ',') : ''}" />
+            <input id="inv-target" inputmode="decimal" placeholder="Ex: 5000,00" value="${isEdit ? fmtInputAmt(existing.targetAmount) : ''}" />
           </div>
         </div>
 
@@ -1237,7 +1239,7 @@
 
   function openInvestmentMoveModal(inv, kind) {
     const isDeposit = kind === 'deposit';
-    const currentAvail = Number(inv.currentAmount) || 0;
+    const currentAvail = toAmt(inv.currentAmount);
     openModal(isDeposit ? `Guardar em ${inv.name}` : `Resgatar de ${inv.name}`, `
       <form class="form-stack" id="inv-move-form">
         ${!isDeposit ? `<p class="small-note">Saldo disponível neste objetivo: <strong>${FinApp.formatBRL(currentAvail)}</strong></p>` : ''}
@@ -1276,7 +1278,7 @@
         return;
       }
       const liveInv = (state.investments || []).find((x) => x.id === inv.id) || inv;
-      const liveAvail = Number(liveInv.currentAmount) || 0;
+      const liveAvail = toAmt(liveInv.currentAmount);
       if (!isDeposit && amount > liveAvail) {
         showToast(`Valor maior que o saldo disponível (${FinApp.formatBRL(liveAvail)}).`);
         return;
@@ -1288,8 +1290,8 @@
         const nextList = (state.investments || []).map((x) => {
           if (x.id !== inv.id) return x;
           const nextAmt = isDeposit
-            ? Math.round(((Number(x.currentAmount) || 0) + amount) * 100) / 100
-            : Math.max(0, Math.round(((Number(x.currentAmount) || 0) - amount) * 100) / 100);
+            ? Math.round((toAmt(x.currentAmount) + amount) * 100) / 100
+            : Math.max(0, Math.round((toAmt(x.currentAmount) - amount) * 100) / 100);
           return { ...x, currentAmount: nextAmt };
         });
         await FinApp.db.putSetting('investments-config', nextList);
@@ -1336,7 +1338,7 @@
         ${expCats.map((c) => `
           <div class="field-row" style="align-items:center">
             <label for="b-${esc(c.id)}" style="font-size:0.84rem;font-weight:600;color:var(--text);display:inline-flex;align-items:center;gap:6px">${FinApp.renderCategoryIcon(c, 15)} ${esc(c.name)}</label>
-            <input id="b-${esc(c.id)}" data-budget-cat="${esc(c.id)}" inputmode="decimal" placeholder="Sem limite" value="${limits[c.id] ? String(limits[c.id]).replace('.', ',') : ''}" />
+            <input id="b-${esc(c.id)}" data-budget-cat="${esc(c.id)}" inputmode="decimal" placeholder="Sem limite" value="${fmtInputAmt(limits[c.id])}" />
           </div>
         `).join('')}
         <button type="submit" class="btn btn-primary btn-block">Salvar orçamentos</button>
@@ -1898,8 +1900,8 @@
     return (
       inv.id === 'inv-reserva' &&
       inv.name === 'Reserva de emergência' &&
-      (Number(inv.currentAmount) || 0) === 0 &&
-      (Number(inv.targetAmount) || 0) === 6000
+      toAmt(inv.currentAmount) === 0 &&
+      toAmt(inv.targetAmount) === 6000
     );
   }
 
@@ -1912,9 +1914,9 @@
     for (const s of (snap.settings || [])) {
       if (!s || !s.value) continue;
       if (s.id === 'budgets-config' && typeof s.value === 'object') {
-        if (Object.values(s.value).some((v) => Number(v) > 0)) return true;
+        if (Object.values(s.value).some((v) => toAmt(v) > 0)) return true;
       } else if (s.id === 'reserve-config' && typeof s.value === 'object') {
-        if ((Number(s.value.initialBalance) || 0) > 0 || (Number(s.value.targetAmount) || 0) > 0) return true;
+        if (toAmt(s.value.initialBalance) > 0 || toAmt(s.value.targetAmount) > 0) return true;
       } else if (s.id === 'investments-config' && Array.isArray(s.value)) {
         if (!isUntouchedDefaultInvestmentSeed(s.value)) return true;
       }
@@ -3001,7 +3003,7 @@
     }
   }
 
-  const APP_VERSION = '71';
+  const APP_VERSION = '72';
   const SEEN_VERSION_KEY = 'jr_finance_seen_version';
   let splashStartedAt = 0;
   let splashTimer = null;

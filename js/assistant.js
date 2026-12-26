@@ -1,6 +1,7 @@
 (function () {
   const FinApp = (window.FinApp = window.FinApp || {});
   const esc = FinApp.escapeHtml;
+  const toAmt = (v) => (FinApp.toAmount ? FinApp.toAmount(v) : (Number(v) || 0));
 
   const SUPABASE_URL = 'https://jiqtxmlkfaqsnjfevmzm.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_I4mzLK_uaPBFptk0zQJsAA_tOLDEHpL';
@@ -44,12 +45,12 @@
     const expByCat = new Map();
     for (const tx of monthTxs) {
       if (tx.type !== 'expense') continue;
-      expByCat.set(tx.categoryId, (expByCat.get(tx.categoryId) || 0) + (Number(tx.amount) || 0));
+      expByCat.set(tx.categoryId, (expByCat.get(tx.categoryId) || 0) + toAmt(tx.amount));
     }
     const prevExpByCat = new Map();
     for (const tx of prevTxs) {
       if (tx.type !== 'expense') continue;
-      prevExpByCat.set(tx.categoryId, (prevExpByCat.get(tx.categoryId) || 0) + (Number(tx.amount) || 0));
+      prevExpByCat.set(tx.categoryId, (prevExpByCat.get(tx.categoryId) || 0) + toAmt(tx.amount));
     }
 
     const sortedCats = Array.from(expByCat.entries())
@@ -58,31 +59,31 @@
         cat: findCat(id),
         val,
         prevVal: prevExpByCat.get(id) || 0,
-        limit: Number((state.budgets || {})[id]) || 0
+        limit: toAmt((state.budgets || {})[id])
       }))
       .sort((a, b) => b.val - a.val);
 
     const biggestExpenses = monthTxs
       .filter((tx) => tx.type === 'expense')
-      .sort((a, b) => (Number(b.amount) || 0) - (Number(a.amount) || 0))
+      .sort((a, b) => toAmt(b.amount) - toAmt(a.amount))
       .slice(0, 5);
 
     const overBudgets = sortedCats.filter((c) => c.limit > 0 && c.val > c.limit);
     const warnBudgets = sortedCats.filter((c) => c.limit > 0 && c.val >= c.limit * 0.8 && c.val <= c.limit);
 
     const investments = state.investments || [];
-    const totalSaved = investments.reduce((s, i) => s + (Number(i.currentAmount) || 0), 0);
-    const totalTarget = investments.reduce((s, i) => s + (Number(i.targetAmount) || 0), 0);
+    const totalSaved = investments.reduce((s, i) => s + toAmt(i.currentAmount), 0);
+    const totalTarget = investments.reduce((s, i) => s + toAmt(i.targetAmount), 0);
     const fixedMonthly = (state.recurring || [])
       .filter((r) => r.active !== false && r.type === 'expense')
-      .reduce((s, r) => s + (Number(r.amount) || 0), 0);
+      .reduce((s, r) => s + toAmt(r.amount), 0);
 
     const cardsSummary = state.accounts
       .filter((a) => a.kind === 'credit' || a.kind === 'loan')
       .map((acc) => {
         const monthSum = FinApp.ui.calcAccountMonthInvoice(monthTxs, acc, mk).total;
         const futSum = FinApp.ui.calcAccountOpenDebt(state.transactions, acc);
-        const limit = FinApp.toAmount ? FinApp.toAmount(acc.limit) : (Number(acc.limit) || 0);
+        const limit = toAmt(acc.limit);
         return { acc, monthSum, futSum, limit, usedPct: limit > 0 ? Math.round((futSum / limit) * 100) : 0 };
       })
       .filter((c) => c.monthSum !== 0 || c.futSum > 0);
@@ -174,7 +175,7 @@
           return words.some((w) => desc.includes(w) || cn.includes(w));
         });
         if (matchedTxs.length) {
-          const sum = matchedTxs.reduce((s, tx) => s + (Number(tx.amount) || 0), 0);
+          const sum = matchedTxs.reduce((s, tx) => s + toAmt(tx.amount), 0);
           const list = matchedTxs.slice(0, 5).map((tx) => `• ${tx.description || snap.findCat(tx.categoryId).name}: **${brl(tx.amount)}** (${FinApp.formatDayMonth(tx.date)})`).join('\n');
           ctx.lastTopic = 'category';
           return {

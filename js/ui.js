@@ -1,6 +1,7 @@
 (function () {
   const FinApp = (window.FinApp = window.FinApp || {});
   const esc = FinApp.escapeHtml;
+  const toAmt = (v) => (FinApp.toAmount ? FinApp.toAmount(v) : (Number(v) || 0));
 
   function calcMonthTotals(transactions, monthKey) {
     let income = 0;
@@ -16,9 +17,7 @@
     for (const tx of transactions) {
       if (!tx.date || !tx.date.startsWith(monthKey)) continue;
       count++;
-      const val = typeof tx.amount === 'number'
-        ? (Number.isFinite(tx.amount) ? tx.amount : 0)
-        : (FinApp.parseMoneyInput ? (FinApp.parseMoneyInput(tx.amount) || 0) : (Number(tx.amount) || 0));
+      const val = toAmt(tx.amount);
       if (tx.type === 'income') {
         income += val;
         if (tx.paid) receivedIncome += val;
@@ -66,7 +65,6 @@
 
   function calcAccountOpenDebt(transactions, acc) {
     if (!acc || (acc.kind !== 'credit' && acc.kind !== 'loan')) return 0;
-    const toAmt = FinApp.toAmount || ((v) => Number(v) || 0);
     let total = 0;
     for (const t of (transactions || [])) {
       if (t.accountId !== acc.id || t.paid) continue;
@@ -78,7 +76,6 @@
   }
 
   function calcAccountMonthInvoice(transactions, acc, monthKey) {
-    const toAmt = FinApp.toAmount || ((v) => Number(v) || 0);
     let total = 0;
     let count = 0;
     for (const t of (transactions || [])) {
@@ -370,7 +367,7 @@
     const expByCat = new Map();
     for (const tx of monthTxs) {
       if (tx.type !== 'expense') continue;
-      expByCat.set(tx.categoryId, (expByCat.get(tx.categoryId) || 0) + (Number(tx.amount) || 0));
+      expByCat.set(tx.categoryId, (expByCat.get(tx.categoryId) || 0) + toAmt(tx.amount));
     }
     const sortedCats = Array.from(expByCat.entries())
       .sort((a, b) => b[1] - a[1])
@@ -406,7 +403,7 @@
 
     // Quick summary of reserva category
     const reservaTotal = (state.investments || [])
-      .reduce((acc, inv) => acc + (Number(inv.currentAmount) || 0), 0);
+      .reduce((acc, inv) => acc + toAmt(inv.currentAmount), 0);
 
     const recentHtml = monthTxs.length
       ? `<div class="tx-list">${monthTxs.slice(0, 6).map((t) => renderTxItem(state, t)).join('')}</div>`
@@ -580,9 +577,9 @@
     // (mantendo a lista abaixo filtrada somente no tipo selecionado).
     const summarySource = (f.type === 'expense' || f.type === 'open') ? monthByFilters : filtered;
     const round2 = (n) => Math.round(n * 100) / 100;
-    const filteredIn = round2(summarySource.filter((t) => t.type === 'income').reduce((s, t) => s + (Number(t.amount) || 0), 0));
-    const filteredPaid = round2(summarySource.filter((t) => t.type === 'expense' && t.paid).reduce((s, t) => s + (Number(t.amount) || 0), 0));
-    const filteredOpen = round2(summarySource.filter((t) => t.type === 'expense' && !t.paid).reduce((s, t) => s + (Number(t.amount) || 0), 0));
+    const filteredIn = round2(summarySource.filter((t) => t.type === 'income').reduce((s, t) => s + toAmt(t.amount), 0));
+    const filteredPaid = round2(summarySource.filter((t) => t.type === 'expense' && t.paid).reduce((s, t) => s + toAmt(t.amount), 0));
+    const filteredOpen = round2(summarySource.filter((t) => t.type === 'expense' && !t.paid).reduce((s, t) => s + toAmt(t.amount), 0));
     const filteredTotalMonth = round2(filteredPaid + filteredOpen);
     const filteredNet = round2(filteredIn - filteredTotalMonth);
 
@@ -594,7 +591,7 @@
     const byId = new Map(unpaidFiltered.map((t) => [t.id, t]));
     const sumItems = isSumMode ? sumOrder.map((id) => byId.get(id)).filter(Boolean) : [];
     const hasUnpaidInstallments = unpaidFiltered.some((t) => t.installmentTotal > 1);
-    const sumTotal = round2(sumItems.reduce((s, t) => s + (Number(t.amount) || 0), 0));
+    const sumTotal = round2(sumItems.reduce((s, t) => s + toAmt(t.amount), 0));
     const fmtNum = (v) => FinApp.formatBRL(v).replace(/^R\$\s*/i, '');
     const equationParts = sumItems.map((it) => {
       const cat = findCat(state, it.categoryId);
@@ -784,9 +781,9 @@
 
     const renderAccountCard = (acc) => {
       const txs = monthTxs.filter((t) => t.accountId === acc.id);
-      const inc = txs.filter((t) => t.type === 'income').reduce((s, t) => s + (Number(t.amount) || 0), 0);
-      const exp = txs.filter((t) => t.type === 'expense').reduce((s, t) => s + (Number(t.amount) || 0), 0);
-      const bal = inc - exp;
+      const inc = Math.round(txs.filter((t) => t.type === 'income').reduce((s, t) => s + toAmt(t.amount), 0) * 100) / 100;
+      const exp = Math.round(txs.filter((t) => t.type === 'expense').reduce((s, t) => s + toAmt(t.amount), 0) * 100) / 100;
+      const bal = Math.round((inc - exp) * 100) / 100;
 
       // Recolhido (compact 1-line bar — keeps card there without taking space!)
       if (acc.collapsed) {
@@ -824,7 +821,7 @@
       let activeCardMonth = state.currentMonth;
 
       if (acc.kind === 'credit') {
-        const cardLimit = FinApp.toAmount ? FinApp.toAmount(acc.limit) : (Number(acc.limit) || 0);
+        const cardLimit = toAmt(acc.limit);
         const openFuture = calcAccountOpenDebt(state.transactions, acc);
         const usedPct = cardLimit > 0 ? Math.min(100, Math.round((openFuture / cardLimit) * 100)) : 0;
         const available = Math.max(0, Math.round((cardLimit - openFuture) * 100) / 100);
@@ -856,8 +853,8 @@
         const loanItems = state.transactions.filter((t) => t.accountId === acc.id && t.type === 'expense');
         const paidItems = loanItems.filter((t) => t.paid);
         const remainingItems = loanItems.filter((t) => !t.paid);
-        const remainingSum = remainingItems.reduce((s, t) => s + (Number(t.amount) || 0), 0);
-        const totalSum = loanItems.reduce((s, t) => s + (Number(t.amount) || 0), 0);
+        const remainingSum = Math.round(remainingItems.reduce((s, t) => s + toAmt(t.amount), 0) * 100) / 100;
+        const totalSum = Math.round(loanItems.reduce((s, t) => s + toAmt(t.amount), 0) * 100) / 100;
         const loanPct = loanItems.length > 0 ? Math.round((paidItems.length / loanItems.length) * 100) : 0;
 
         limitOrLoanHtml = `
@@ -921,7 +918,7 @@
         const selectedInCard = selectedItems.filter((it) => selSet.has(it.id));
         const hasCardInstallments = selectedItems.some((it) => it.installmentTotal > 1);
         const selCardSum = Math.round(
-          selectedInCard.reduce((s, it) => s + (it.type === 'income' ? -(Number(it.amount) || 0) : (Number(it.amount) || 0)), 0) * 100
+          selectedInCard.reduce((s, it) => s + (it.type === 'income' ? -toAmt(it.amount) : toAmt(it.amount)), 0) * 100
         ) / 100;
 
         invoiceSectionHtml = `
@@ -1146,11 +1143,11 @@
     const investments = state.investments || [];
     const fixedMonthly = (state.recurring || [])
       .filter((r) => r.active !== false && r.type === 'expense')
-      .reduce((s, r) => s + (Number(r.amount) || 0), 0);
+      .reduce((s, r) => s + toAmt(r.amount), 0);
     const suggested6m = fixedMonthly > 0 ? fixedMonthly * 6 : 0;
 
-    const totalSaved = investments.reduce((s, i) => s + (Number(i.currentAmount) || 0), 0);
-    const totalTarget = investments.reduce((s, i) => s + (Number(i.targetAmount) || 0), 0);
+    const totalSaved = investments.reduce((s, i) => s + toAmt(i.currentAmount), 0);
+    const totalTarget = investments.reduce((s, i) => s + toAmt(i.targetAmount), 0);
     const totalPct = totalTarget > 0 ? Math.min(100, Math.round((totalSaved / totalTarget) * 100)) : 0;
     const totalMissing = Math.max(0, totalTarget - totalSaved);
 
@@ -1162,8 +1159,8 @@
 
     const investmentsHtml = investments.length
       ? investments.map((inv) => {
-          const cur = Number(inv.currentAmount) || 0;
-          const tgt = Number(inv.targetAmount) || 0;
+          const cur = toAmt(inv.currentAmount);
+          const tgt = toAmt(inv.targetAmount);
           const pct = tgt > 0 ? Math.min(100, Math.round((cur / tgt) * 100)) : 0;
           const missing = Math.max(0, tgt - cur);
           const col = inv.color || '#047857';
@@ -1211,15 +1208,15 @@
     const monthTxs = state.transactions.filter((t) => t.date && t.date.startsWith(state.currentMonth) && t.type === 'expense');
     const spentByCat = new Map();
     for (const tx of monthTxs) {
-      spentByCat.set(tx.categoryId, (spentByCat.get(tx.categoryId) || 0) + (Number(tx.amount) || 0));
+      spentByCat.set(tx.categoryId, (spentByCat.get(tx.categoryId) || 0) + toAmt(tx.amount));
     }
 
     const limits = state.budgets || {};
     const budgetEntries = Object.entries(limits)
-      .filter(([, lim]) => Number(lim) > 0)
+      .filter(([, lim]) => toAmt(lim) > 0)
       .map(([catId, lim]) => ({
         cat: findCat(state, catId),
-        limit: Number(lim),
+        limit: toAmt(lim),
         spent: spentByCat.get(catId) || 0
       }))
       .sort((a, b) => (b.spent / b.limit) - (a.spent / a.limit));
@@ -1256,7 +1253,7 @@
       : `<p class="small-note">Nenhum limite definido ainda. Toque em <strong>Configurar</strong> para definir quanto quer gastar em Mercado, Energia, Lazer, etc.</p>`;
 
     // Donut chart of month's expenses
-    const totalExp = monthTxs.reduce((s, t) => s + (Number(t.amount) || 0), 0);
+    const totalExp = monthTxs.reduce((s, t) => s + toAmt(t.amount), 0);
     const sortedExp = Array.from(spentByCat.entries()).sort((a, b) => b[1] - a[1]);
     const topSlices = sortedExp.slice(0, 5).map(([cid, val]) => {
       const c = findCat(state, cid);
@@ -1273,7 +1270,7 @@
     // Exclude reserve/savings transfers from consumption ratio so saving money never penalizes the score!
     const consumptionExp = monthTxs
       .filter((t) => t.categoryId !== 'cat-reserva')
-      .reduce((s, t) => s + (FinApp.toAmount ? FinApp.toAmount(t.amount) : (Number(t.amount) || 0)), 0);
+      .reduce((s, t) => s + toAmt(t.amount), 0);
     if (mt.income > 0) {
       const ratio = consumptionExp / mt.income;
       if (ratio <= 0.6) score += 25;

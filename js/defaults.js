@@ -463,6 +463,12 @@
     return Number.isFinite(v) ? v : 0;
   };
 
+  FinApp.formatMoneyInput = function (raw) {
+    const v = FinApp.toAmount(raw);
+    if (!Number.isFinite(v) || v === 0) return '';
+    return v.toFixed(2).replace('.', ',');
+  };
+
   FinApp.escapeHtml = function (str) {
     return String(str == null ? '' : str)
       .replace(/&/g, '&amp;')
