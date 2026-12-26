@@ -3026,7 +3026,7 @@
     }
   }
 
-  const APP_VERSION = '74';
+  const APP_VERSION = '75';
   const SEEN_VERSION_KEY = 'jr_finance_seen_version';
   let splashStartedAt = 0;
   let splashTimer = null;

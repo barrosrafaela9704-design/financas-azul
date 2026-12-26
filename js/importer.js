@@ -2,7 +2,9 @@
   const FinApp = (window.FinApp = window.FinApp || {});
 
   const PDFJS_URL = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+  const PDFJS_INTEGRITY = 'sha512-q+4liFwdPC/bNdhUpZx6aXDx/h77yEQtn4I1slHydcbZK34nLaR3cAeYSJshoxIOq3mjEf7xJE8YWIUHMn+oCQ==';
   const PDFJS_WORKER_URL = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  let pdfJsPromise = null;
 
   function normalizeText(str) {
     return String(str || '')
@@ -155,7 +157,7 @@
   }
 
   function parseSignedAmount(raw) {
-    let s = String(raw || '').trim();
+    let s = String(raw || '').replace(/[\u2212\u2013\u2014]/g, '-').trim();
     if (!s) return NaN;
     let negative = false;
     if (s.includes('(') && s.includes(')')) {
@@ -380,21 +382,32 @@
 
   function loadPdfJs() {
     if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
-    return new Promise((resolve, reject) => {
+    if (pdfJsPromise) return pdfJsPromise;
+    pdfJsPromise = new Promise((resolve, reject) => {
       const s = document.createElement('script');
       s.src = PDFJS_URL;
+      s.integrity = PDFJS_INTEGRITY;
+      s.crossOrigin = 'anonymous';
+      s.referrerPolicy = 'no-referrer';
       s.async = true;
       s.onload = () => {
         if (window.pdfjsLib) {
           window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER_URL;
           resolve(window.pdfjsLib);
         } else {
+          s.remove();
+          pdfJsPromise = null;
           reject(new Error('Não foi possível inicializar o leitor de PDF.'));
         }
       };
-      s.onerror = () => reject(new Error('Sem internet para carregar o leitor de PDF. Tente importar o arquivo em CSV ou OFX.'));
+      s.onerror = () => {
+        s.remove();
+        pdfJsPromise = null;
+        reject(new Error('Não foi possível carregar o leitor de PDF com segurança. Verifique sua internet ou tente importar em CSV/OFX.'));
+      };
       document.head.appendChild(s);
     });
+    return pdfJsPromise;
   }
 
   async function parsePDF(arrayBuffer, isCreditInvoice) {
@@ -428,7 +441,7 @@
     const { refYear, refMonth } = detectPdfReferenceDate(allLines.slice(0, 35));
 
     const items = [];
-    const moneyRe = /((?:-\s*)?(?:R\$\s*)?(?:-\s*)?\d{1,3}(?:\.\d{3})*,\d{2}\s*[DC]?|(?:-\s*)?(?:R\$\s*)?(?:-\s*)?\d+,\d{2}\s*[DC]?)/gi;
+    const moneyRe = /(?:[-+\u2212\u2013\u2014]\s*)?(?:R\$\s*)?(?:[-+\u2212\u2013\u2014]\s*)?(?:\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})(?:\s*(?:[-+\u2212\u2013\u2014]|[DC]\b))?/gi;
     const dateStartRe = /^(\d{1,2}[\/\-]\d{1,2}(?:[\/\-]\d{2,4})?|\d{1,2}\s+(?:JAN|FEV|MAR|ABR|MAI|JUN|JUL|AGO|SET|OUT|NOV|DEZ))/i;
 
     for (const line of allLines) {
