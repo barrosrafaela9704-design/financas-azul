@@ -50,6 +50,10 @@
     } catch (_) {}
   }
 
+  function clearLocalSession() {
+    saveSession(null);
+  }
+
   function getLastUserId() {
     try { return localStorage.getItem(LAST_USER_KEY) || ''; } catch (_) { return ''; }
   }
@@ -68,6 +72,7 @@
   function setLastEmail(email) {
     try {
       if (email) localStorage.setItem(LAST_EMAIL_KEY, email);
+      else localStorage.removeItem(LAST_EMAIL_KEY);
     } catch (_) {}
   }
 
@@ -367,6 +372,7 @@
     isConfigured: true,
     url: SUPABASE_URL,
     loadStoredSession,
+    clearLocalSession,
     ensureValidSession,
     getSession: () => currentSession,
     getLastUserId,

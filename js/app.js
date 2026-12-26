@@ -1903,6 +1903,7 @@
   }
 
   const PENDING_MIGRATION_KEY = 'jr_finance_pending_migration_v1';
+  const NOTIF_READ_AT_KEY = 'jr_finance_notif_read_at_v1';
 
   function hasPendingMigrationFlag() {
     try { return localStorage.getItem(PENDING_MIGRATION_KEY) === '1'; } catch (_) { return false; }
@@ -1913,6 +1914,52 @@
       if (on) localStorage.setItem(PENDING_MIGRATION_KEY, '1');
       else localStorage.removeItem(PENDING_MIGRATION_KEY);
     } catch (_) {}
+  }
+
+  function clearUserResidues(opts) {
+    const keepEmail = String((opts && opts.keepMatchingPendingEmail) || '').trim().toLowerCase();
+    const clearLastEmail = Boolean(opts && opts.clearLastEmail);
+    setPendingMigrationFlag(false);
+    try { localStorage.removeItem(NOTIF_READ_AT_KEY); } catch (_) {}
+    try { localStorage.removeItem('jr_finance_cached_profile_v1'); } catch (_) {}
+    try { localStorage.removeItem('jr_finance_push_prompted_v1'); } catch (_) {}
+    try {
+      if (keepEmail) {
+        const rawPending = localStorage.getItem('jr_finance_pending_profile');
+        if (rawPending) {
+          let matches = false;
+          try {
+            const parsed = JSON.parse(rawPending);
+            matches = Boolean(parsed && parsed.email && String(parsed.email).trim().toLowerCase() === keepEmail);
+          } catch (_) {}
+          if (!matches) localStorage.removeItem('jr_finance_pending_profile');
+        }
+      } else {
+        localStorage.removeItem('jr_finance_pending_profile');
+      }
+    } catch (_) {}
+    if (FinApp.push && FinApp.push.clearCachedNotifications) {
+      FinApp.push.clearCachedNotifications();
+    }
+    if (clearLastEmail) {
+      if (FinApp.cloud && FinApp.cloud.setLastEmail) FinApp.cloud.setLastEmail('');
+      const emailEl = document.getElementById('auth-email');
+      if (emailEl) emailEl.value = '';
+    }
+    const passEl = document.getElementById('auth-password');
+    if (passEl) passEl.value = '';
+    state.userProfile = { name: '', greeting: 'Bem-vinda' };
+    state.pendingLocalMigration = null;
+    state.notifications = [];
+    state.pushRecipients = [];
+    state.pushSubscribed = false;
+    state.filters = { search: '', type: 'all', accountId: 'all', categoryId: 'all', paymentMethod: 'all' };
+    state.selectedCardMonths = {};
+    state.cardSelectMode = {};
+    state.selectedTxIds = [];
+    state.sumSelectMode = false;
+    state.sumSelectedIds = [];
+    updateNotifBadge();
   }
 
   function isUntouchedDefaultInvestmentSeed(list) {
@@ -1959,7 +2006,10 @@
     // Switching accounts: clear previous user's local data & pending queue BEFORE fetching cloud!
     if (!isSameUser && prevUid) {
       if (FinApp.db.clearPendingSync) FinApp.db.clearPendingSync();
-      setPendingMigrationFlag(false);
+      clearUserResidues({
+        keepMatchingPendingEmail: (session.user && session.user.email) || '',
+        clearLastEmail: false
+      });
       await FinApp.db.clearAllLocal();
     }
 
@@ -2066,9 +2116,16 @@
         if (pendingProfRaw) {
           const pendingProf = JSON.parse(pendingProfRaw);
           localStorage.removeItem('jr_finance_pending_profile');
-          if (pendingProf && (pendingProf.name || pendingProf.greeting)) {
-            await FinApp.db.putSetting('user-profile', pendingProf);
-            state.userProfile = pendingProf;
+          const sessionEmail = String((session.user && session.user.email) || '').trim().toLowerCase();
+          const pendingEmail = String((pendingProf && pendingProf.email) || '').trim().toLowerCase();
+          if (pendingProf && (!pendingEmail || pendingEmail === sessionEmail) && (pendingProf.name || pendingProf.greeting)) {
+            const cleanProf = {
+              sex: pendingProf.sex || '',
+              greeting: pendingProf.greeting || '',
+              name: pendingProf.name || ''
+            };
+            await FinApp.db.putSetting('user-profile', cleanProf);
+            state.userProfile = cleanProf;
           }
         }
       } catch (_) {}
@@ -2147,17 +2204,27 @@
     });
 
     document.getElementById('auth-offline-btn').addEventListener('click', async () => {
+      if (sessionRefreshTimer) {
+        clearInterval(sessionRefreshTimer);
+        sessionRefreshTimer = null;
+      }
       const prevUid = FinApp.cloud && FinApp.cloud.getLastUserId ? FinApp.cloud.getLastUserId() : '';
+      const hadSession = Boolean(FinApp.cloud && FinApp.cloud.getSession && FinApp.cloud.getSession());
+      if (FinApp.cloud && FinApp.cloud.clearLocalSession) FinApp.cloud.clearLocalSession();
       state.user = null;
       state.offlineMode = true;
       FinApp.db.setCloudSync(false);
-      if (prevUid) {
+      if (prevUid || hadSession) {
         if (FinApp.db.clearPendingSync) FinApp.db.clearPendingSync();
-        setPendingMigrationFlag(false);
-        FinApp.cloud.setLastUserId('');
-        try { localStorage.removeItem('financas_azul_auth_session_v1'); } catch (_) {}
+        clearUserResidues({ clearLastEmail: true });
+        if (FinApp.cloud && FinApp.cloud.setLastUserId) FinApp.cloud.setLastUserId('');
         await FinApp.db.clearAllLocal();
         await FinApp.db.init();
+      } else {
+        if (FinApp.push && FinApp.push.clearCachedNotifications) FinApp.push.clearCachedNotifications();
+        state.notifications = [];
+        state.pushRecipients = [];
+        updateNotifBadge();
       }
       try { localStorage.setItem(OFFLINE_PREF_KEY, '1'); } catch (_) {}
       hideAuthScreen();
@@ -2189,7 +2256,7 @@
           const autoGreeting = FinApp.resolveGreeting ? FinApp.resolveGreeting({ sex: sexVal }, fullName) : 'Olá';
           const result = await FinApp.cloud.signUp(email, password, fullName, sexVal);
           if (result.needsConfirmation) {
-            try { localStorage.setItem('jr_finance_pending_profile', JSON.stringify({ sex: sexVal, greeting: autoGreeting, name: fullName })); } catch (_) {}
+            try { localStorage.setItem('jr_finance_pending_profile', JSON.stringify({ email: email.toLowerCase(), sex: sexVal, greeting: autoGreeting, name: fullName })); } catch (_) {}
             showAuthMsg('success', 'Conta criada! Verifique seu e-mail para confirmar o cadastro e depois clique em Entrar.');
           } else {
             await enterCloudSession(result.session);
@@ -2682,21 +2749,8 @@
         await FinApp.cloud.signOut();
         FinApp.db.setCloudSync(false);
         state.user = null;
-        state.userProfile = { name: '', greeting: 'Bem-vinda' };
-        state.pendingLocalMigration = null;
+        clearUserResidues({ clearLastEmail: true });
         state.tab = 'resumo';
-        state.filters = { search: '', type: 'all', accountId: 'all', categoryId: 'all', paymentMethod: 'all' };
-        state.selectedCardMonths = {};
-        state.cardSelectMode = {};
-        state.selectedTxIds = [];
-        state.sumSelectMode = false;
-        state.sumSelectedIds = [];
-        state.pushSubscribed = false;
-        state.notifications = [];
-        state.pushRecipients = [];
-        if (FinApp.push && FinApp.push.clearCachedNotifications) FinApp.push.clearCachedNotifications();
-        updateNotifBadge();
-        try { localStorage.removeItem('jr_finance_cached_profile_v1'); } catch (_) {}
         FinApp.cloud.setLastUserId('');
         if (FinApp.db.clearPendingSync) FinApp.db.clearPendingSync();
         await FinApp.db.clearAllLocal();
@@ -3026,7 +3080,7 @@
     }
   }
 
-  const APP_VERSION = '76';
+  const APP_VERSION = '77';
   const SEEN_VERSION_KEY = 'jr_finance_seen_version';
   let splashStartedAt = 0;
   let splashTimer = null;
@@ -3771,8 +3825,6 @@
     } catch (_) {}
   }
 
-  const NOTIF_READ_AT_KEY = 'jr_finance_notif_read_at_v1';
-
   function getNotifReadAt() {
     try { return Number(localStorage.getItem(NOTIF_READ_AT_KEY) || 0) || 0; } catch (_) { return 0; }
   }
@@ -3818,11 +3870,15 @@
 
   async function loadNotifications() {
     if (!FinApp.push || !FinApp.push.fetchNotifications) return;
+    if (!state.user) {
+      state.notifications = [];
+      updateNotifBadge();
+      return;
+    }
     if (state.notifications.length === 0 && FinApp.push.loadCachedNotifications) {
       state.notifications = FinApp.push.loadCachedNotifications();
       updateNotifBadge();
     }
-    if (!state.user) return;
     const list = await FinApp.push.fetchNotifications();
     state.notifications = Array.isArray(list) ? list : [];
     updateNotifBadge();

@@ -269,7 +269,7 @@
   async function fetchNotifications() {
     try {
       const session = await FinApp.cloud.ensureValidSession();
-      if (!session || !session.access_token) return loadCachedNotifications();
+      if (!session || !session.access_token) return [];
       const res = await fetch(
         `${SUPABASE_URL}/rest/v1/app_notifications?select=id,title,body,target_user_id,created_at&order=created_at.desc&limit=30`,
         {
@@ -280,7 +280,10 @@
           }
         }
       );
-      if (!res.ok) return loadCachedNotifications();
+      if (!res.ok) {
+        if (res.status === 401 || res.status === 403) return [];
+        return loadCachedNotifications();
+      }
       const data = await res.json();
       if (Array.isArray(data)) {
         saveCachedNotifications(data);
@@ -288,7 +291,9 @@
       }
       return loadCachedNotifications();
     } catch (_) {
-      return loadCachedNotifications();
+      return (FinApp.cloud && FinApp.cloud.getSession && FinApp.cloud.getSession())
+        ? loadCachedNotifications()
+        : [];
     }
   }
 
