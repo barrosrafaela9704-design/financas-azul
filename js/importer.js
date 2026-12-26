@@ -20,10 +20,35 @@
     return dt.getFullYear() === yy && dt.getMonth() === mm - 1 && dt.getDate() === dd;
   }
 
-  function inferYearForMonthDay(mm, dd, refYear) {
+  const PT_MONTH_MAP = {
+    jan: 1, janeiro: 1,
+    fev: 2, fevereiro: 2,
+    mar: 3, marco: 3,
+    abr: 4, abril: 4,
+    mai: 5, maio: 5,
+    jun: 6, junho: 6,
+    jul: 7, julho: 7,
+    ago: 8, agosto: 8,
+    set: 9, setembro: 9,
+    out: 10, outubro: 10,
+    nov: 11, novembro: 11,
+    dez: 12, dezembro: 12
+  };
+
+  function inferYearForMonthDay(mm, dd, refYear, refMonth) {
     const mNum = Number(mm);
     const dNum = Number(dd);
-    if (refYear && isValidYMD(refYear, mNum, dNum)) return refYear;
+    if (refYear) {
+      let y = Number(refYear);
+      const rm = Number(refMonth);
+      if (Number.isInteger(rm) && rm >= 1 && rm <= 12) {
+        if (mNum - rm > 1) y -= 1;
+        else if (rm - mNum > 10) y += 1;
+      }
+      if (isValidYMD(y, mNum, dNum)) return y;
+      if (isValidYMD(y - 1, mNum, dNum)) return y - 1;
+      return y;
+    }
     const now = new Date();
     let y = now.getFullYear();
     if (!isValidYMD(y, mNum, dNum)) {
@@ -38,7 +63,66 @@
     return y;
   }
 
-  function parseDateAny(raw, refYear) {
+  function extractStructuredRefFromLine(rawLine) {
+    const norm = normalizeText(rawLine);
+    if (!norm) return null;
+
+    // 1) Full BR date(s) DD/MM/YYYY or DD-MM-YYYY (pick last date on line so ranges like 05/12/2025 a 04/01/2026 use the closing month)
+    const fullDates = Array.from(norm.matchAll(/\b(\d{1,2})[\/\-](\d{1,2})[\/\-](20\d{2})\b/g));
+    for (let i = fullDates.length - 1; i >= 0; i--) {
+      const m = fullDates[i];
+      const dd = Number(m[1]), mm = Number(m[2]), yy = Number(m[3]);
+      if (isValidYMD(yy, mm, dd)) return { refYear: yy, refMonth: mm };
+    }
+
+    // 2) Portuguese month name/abbr + year (e.g., "JANEIRO/2026", "10 DE JAN DE 2026", "DEZ 2025")
+    const monthNameRe = /\b(janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro|jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)\b(?:\s+de|\s*[\/\-])?\s*(20\d{2})\b/g;
+    const namedMatches = Array.from(norm.matchAll(monthNameRe));
+    if (namedMatches.length) {
+      const last = namedMatches[namedMatches.length - 1];
+      const mm = PT_MONTH_MAP[last[1]];
+      const yy = Number(last[2]);
+      if (mm && yy >= 2000 && yy <= 2099) return { refYear: yy, refMonth: mm };
+    }
+
+    // 3) Numeric MM/YYYY or MM-YYYY (not part of DD/MM/YYYY)
+    const mmYyyyRe = /(?:^|[^0-9\/\-])(\d{1,2})[\/\-](20\d{2})\b/g;
+    const myMatches = Array.from(norm.matchAll(mmYyyyRe));
+    for (let i = myMatches.length - 1; i >= 0; i--) {
+      const m = myMatches[i];
+      const mm = Number(m[1]), yy = Number(m[2]);
+      if (mm >= 1 && mm <= 12 && yy >= 2000 && yy <= 2099) return { refYear: yy, refMonth: mm };
+    }
+
+    return null;
+  }
+
+  function detectPdfReferenceDate(headerLines) {
+    const keywordRe = /\b(vencimento|fatura|fechamento|emissao|periodo|extrato|referencia|competencia|mes|data)\b/;
+    let fallbackYearOnly = null;
+
+    // Pass 1: prioritize lines with explicit invoice/statement date keywords
+    for (const line of headerLines) {
+      const norm = normalizeText(line);
+      if (!keywordRe.test(norm)) continue;
+      const found = extractStructuredRefFromLine(line);
+      if (found) return found;
+      if (!fallbackYearOnly) {
+        const ym = norm.match(/\b(20\d{2})\b/);
+        if (ym) fallbackYearOnly = Number(ym[1]);
+      }
+    }
+
+    // Pass 2: accept structured date/month+year on any header line (avoids street numbers like "Av. Paulista, 2026")
+    for (const line of headerLines) {
+      const found = extractStructuredRefFromLine(line);
+      if (found) return found;
+    }
+
+    return { refYear: fallbackYearOnly, refMonth: null };
+  }
+
+  function parseDateAny(raw, refYear, refMonth) {
     const s = String(raw || '').trim();
     if (!s) return null;
     // OFX YYYYMMDD...
@@ -57,14 +141,14 @@
     // DD/MM (infer reference year cleanly so Dec invoice in Jan doesn't jump +11 months!)
     m = s.match(/^(\d{1,2})[\/\-](\d{1,2})$/);
     if (m) {
-      const y = inferYearForMonthDay(m[2], m[1], refYear);
+      const y = inferYearForMonthDay(m[2], m[1], refYear, refMonth);
       if (isValidYMD(y, m[2], m[1])) return `${y}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
     }
     // Portuguese month abbr e.g. "12 DEZ" (Nubank PDF)
     const months = { jan: '01', fev: '02', mar: '03', abr: '04', mai: '05', jun: '06', jul: '07', ago: '08', set: '09', out: '10', nov: '11', dez: '12' };
     m = normalizeText(s).match(/^(\d{1,2})\s+(jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)/);
     if (m) {
-      const y = inferYearForMonthDay(months[m[2]], m[1], refYear);
+      const y = inferYearForMonthDay(months[m[2]], m[1], refYear, refMonth);
       if (isValidYMD(y, months[m[2]], m[1])) return `${y}-${months[m[2]]}-${m[1].padStart(2, '0')}`;
     }
     return null;
@@ -340,15 +424,8 @@
       }
     }
 
-    // Detect optional reference year from PDF header lines (e.g., "Fatura 12/2025" or "2025")
-    let refYear = null;
-    for (const hLine of allLines.slice(0, 25)) {
-      const ym = hLine.match(/\b(20[2-3]\d)\b/);
-      if (ym) {
-        refYear = Number(ym[1]);
-        break;
-      }
-    }
+    // Detect reference month & year from PDF header lines (ignoring standalone numbers like street addresses)
+    const { refYear, refMonth } = detectPdfReferenceDate(allLines.slice(0, 35));
 
     const items = [];
     const moneyRe = /((?:-\s*)?(?:R\$\s*)?(?:-\s*)?\d{1,3}(?:\.\d{3})*,\d{2}\s*[DC]?|(?:-\s*)?(?:R\$\s*)?(?:-\s*)?\d+,\d{2}\s*[DC]?)/gi;
@@ -357,7 +434,7 @@
     for (const line of allLines) {
       const dm = line.match(dateStartRe);
       if (!dm) continue;
-      const date = parseDateAny(dm[1], refYear);
+      const date = parseDateAny(dm[1], refYear, refMonth);
       if (!date) continue;
 
       const moneys = line.match(moneyRe);
