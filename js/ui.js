@@ -1334,12 +1334,14 @@
                 <button type="button" class="habit-freq-btn ${habitFreq === 'week' ? 'active' : ''}" data-action="set-habit-freq" data-value="week">Por semana</button>
                 <button type="button" class="habit-freq-btn ${habitFreq === 'month' ? 'active' : ''}" data-action="set-habit-freq" data-value="month">Por mês</button>
               </div>
-              <div class="habit-proj-grid">
-                <div class="habit-proj-item"><span>3 meses</span><strong class="money-mask">${FinApp.formatBRL(proj3)}</strong></div>
-                <div class="habit-proj-item"><span>6 meses</span><strong class="money-mask">${FinApp.formatBRL(proj6)}</strong></div>
-                <div class="habit-proj-item highlight"><span>12 meses</span><strong class="money-mask">${FinApp.formatBRL(proj12)}</strong></div>
+              <div id="habit-proj-wrap">
+                <div class="habit-proj-grid">
+                  <div class="habit-proj-item"><span>3 meses</span><strong class="money-mask">${FinApp.formatBRL(proj3)}</strong></div>
+                  <div class="habit-proj-item"><span>6 meses</span><strong class="money-mask">${FinApp.formatBRL(proj6)}</strong></div>
+                  <div class="habit-proj-item highlight"><span>12 meses</span><strong class="money-mask">${FinApp.formatBRL(proj12)}</strong></div>
+                </div>
+                <div class="habit-foot">Guardando <strong class="money-mask">${FinApp.formatBRL(habitAmount)}</strong> ${freqLabel}, você transforma disciplina em patrimônio.</div>
               </div>
-              <div class="habit-foot">Guardando <strong class="money-mask">${FinApp.formatBRL(habitAmount)}</strong> ${freqLabel}, você transforma disciplina em patrimônio.</div>
               <button type="button" class="btn btn-primary btn-sm btn-block" data-action="open-ai" style="margin-top:8px">Consultar seu assistente pessoal de finanças</button>
             </div>
           </div>

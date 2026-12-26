@@ -29,7 +29,7 @@
       paymentMethod: 'all'
     },
     selectedCardMonths: {},
-    collapsedSections: { expCats: true, incCats: true, backup: true, roadmap: true, health: true, pushAdmin: true },
+    collapsedSections: { expCats: true, incCats: true, backup: true, roadmap: true, health: true, pushAdmin: true, reserveHero: false, investments: false, donut: false },
     pushSubscribed: false,
     cardSelectMode: {},
     selectedTxIds: [],
@@ -197,16 +197,25 @@
     if (habitInput) {
       habitInput.addEventListener('input', (e) => {
         const val = parseFloat(e.target.value);
-        if (Number.isFinite(val) && val > 0) {
-          state.habitAmount = val;
-          const prevFocus = habitInput.selectionStart;
-          render();
-          const ni = document.getElementById('habit-custom-input');
-          if (ni) {
-            ni.focus();
-            try { ni.setSelectionRange(prevFocus, prevFocus); } catch (_) {}
-          }
+        if (!Number.isFinite(val) || val <= 0) return;
+        state.habitAmount = val;
+        const habitFreq = state.habitFreq || 'week';
+        const monthlyEquiv = habitFreq === 'day' ? val * 30 : habitFreq === 'week' ? val * 4.33 : val;
+        const freqLabel = habitFreq === 'day' ? 'por dia' : habitFreq === 'week' ? 'por semana' : 'por mês';
+        const projWrap = document.getElementById('habit-proj-wrap');
+        if (projWrap) {
+          projWrap.innerHTML = `
+            <div class="habit-proj-grid">
+              <div class="habit-proj-item"><span>3 meses</span><strong class="money-mask">${FinApp.formatBRL(monthlyEquiv * 3)}</strong></div>
+              <div class="habit-proj-item"><span>6 meses</span><strong class="money-mask">${FinApp.formatBRL(monthlyEquiv * 6)}</strong></div>
+              <div class="habit-proj-item highlight"><span>12 meses</span><strong class="money-mask">${FinApp.formatBRL(monthlyEquiv * 12)}</strong></div>
+            </div>
+            <div class="habit-foot">Guardando <strong class="money-mask">${FinApp.formatBRL(val)}</strong> ${freqLabel}, você transforma disciplina em patrimônio.</div>
+          `;
         }
+        document.querySelectorAll('.habit-pill[data-action="set-habit-amount"]').forEach((btn) => {
+          btn.classList.toggle('active', Number(btn.dataset.value) === val);
+        });
       });
     }
     const pushForm = document.getElementById('admin-push-form');
@@ -3359,7 +3368,7 @@
     }
   }
 
-  const APP_VERSION = '82';
+  const APP_VERSION = '83';
   const SEEN_VERSION_KEY = 'jr_finance_seen_version';
   let splashStartedAt = 0;
   let splashTimer = null;
